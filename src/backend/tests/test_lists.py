@@ -1,9 +1,12 @@
+import uuid
 from datetime import timedelta
 
 from sqlalchemy import select
 
+from app.list_models import HouseholdList
 from app.models import Membership, MembershipRole, NotificationOutbox, PushDevice, utcnow
 from app.push import dispatch_pending, token_digest
+from app.routers import lists
 
 
 class Recorder:
@@ -54,12 +57,18 @@ def test_checklist_lifecycle_shared_between_members(client, auth_headers, partne
     ).json()
     assert checked["checked"] and checked["checked_by"] == "Partner"
     summary = client.get("/api/v1/lists", headers=auth_headers).json()
+    assert summary[0]["item_count"] == 2
+    pantry = client.get("/api/v1/pantry", headers=auth_headers).json()["items"]
+    assert len(pantry) == 1
+    assert pantry[0]["client_id"] == f"list-item-{egg}"
+    assert pantry[0]["quantity"] == "1 kg" and pantry[0]["added_by"] == "Partner"
     assert summary[0]["open_count"] == 1 and summary[0]["preview"] == ["Susu"]
 
     cleared = client.post(
         f"/api/v1/lists/{created['id']}/clear-checked", headers=auth_headers
     ).json()
     assert [i["text"] for i in cleared["items"]] == ["Susu"]
+    assert client.get("/api/v1/pantry", headers=auth_headers).json()["items"] == pantry
     edited = client.patch(
         f"/api/v1/lists/{created['id']}/items/{cleared['items'][0]['id']}",
         headers=auth_headers,
@@ -68,6 +77,7 @@ def test_checklist_lifecycle_shared_between_members(client, auth_headers, partne
     assert edited["text"] == "Susu UHT" and edited["note"] == "yang full cream"
     assert client.delete(f"/api/v1/lists/{created['id']}", headers=auth_headers).status_code == 204
     assert client.get("/api/v1/lists", headers=auth_headers).json() == []
+    assert client.get("/api/v1/pantry", headers=auth_headers).json()["items"] == pantry
 
 
 def test_note_body_uses_version_to_avoid_overwriting(client, auth_headers, partner):  # type: ignore[no-untyped-def]
@@ -85,6 +95,7 @@ def test_note_body_uses_version_to_avoid_overwriting(client, auth_headers, partn
 
 def test_lists_are_household_scoped(client, auth_headers):  # type: ignore[no-untyped-def]
     created = _new(client, auth_headers)
+    item = _add(client, auth_headers, created["id"], "Telur", "owner").json()
     client.post(
         "/api/v1/auth/register",
         json={
@@ -102,10 +113,18 @@ def test_lists_are_household_scoped(client, auth_headers):  # type: ignore[no-un
     assert client.get("/api/v1/lists", headers=headers).json() == []
     assert client.get(f"/api/v1/lists/{created['id']}", headers=headers).status_code == 404
     assert _add(client, headers, created["id"], "x", "k").status_code == 404
+    path = f"/api/v1/lists/{created['id']}/items/{item['id']}"
+    assert client.patch(path, headers=headers, json={"checked": True}).status_code == 404
+    assert client.get("/api/v1/pantry", headers=auth_headers).json()["items"] == []
+    assert client.patch(path, headers=auth_headers, json={"checked": True}).status_code == 200
+    assert client.patch(path, headers=headers, json={"checked": False}).status_code == 404
+    assert client.get("/api/v1/pantry", headers=headers).json()["items"] == []
+    assert len(client.get("/api/v1/pantry", headers=auth_headers).json()["items"]) == 1
 
 
 def test_viewer_can_read_but_not_change(client, auth_headers, partner, db):  # type: ignore[no-untyped-def]
     created = _new(client, auth_headers)
+    item = _add(client, auth_headers, created["id"], "Telur", "owner").json()
     membership = db.scalar(select(Membership).where(Membership.user_id == partner["user"].id))
     membership.role = MembershipRole.VIEWER
     db.commit()
@@ -113,6 +132,12 @@ def test_viewer_can_read_but_not_change(client, auth_headers, partner, db):  # t
         client.get(f"/api/v1/lists/{created['id']}", headers=partner["headers"]).status_code == 200
     )
     assert _add(client, partner["headers"], created["id"], "x", "k").status_code == 403
+    assert client.patch(
+        f"/api/v1/lists/{created['id']}/items/{item['id']}",
+        headers=partner["headers"],
+        json={"checked": True},
+    ).status_code == 403
+    assert client.get("/api/v1/pantry", headers=auth_headers).json()["items"] == []
 
 
 def test_burst_of_additions_becomes_one_notice(client, auth_headers, partner, db):  # type: ignore[no-untyped-def]
@@ -197,3 +222,57 @@ def test_cover_is_shared_and_validated(client, auth_headers, partner):  # type: 
     assert (changed["icon"], changed["tint"]) == ("kitchen", "sky")
     bad = client.post("/api/v1/lists", headers=auth_headers, json={"name": "x", "icon": "rocket"})
     assert bad.status_code == 422
+
+
+def test_pantry_limit_rolls_back_item_edits_and_check(client, auth_headers, db, monkeypatch):  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(lists, "MAX_PANTRY_ITEMS", 1)
+    created = _new(client, auth_headers)
+    first = _add(client, auth_headers, created["id"], "Telur", "first").json()
+    second = _add(
+        client, auth_headers, created["id"], "Susu", "second", quantity="1 L", note="UHT"
+    ).json()
+    first_path = f"/api/v1/lists/{created['id']}/items/{first['id']}"
+    second_path = f"/api/v1/lists/{created['id']}/items/{second['id']}"
+    assert client.patch(first_path, headers=auth_headers, json={"checked": True}).status_code == 200
+    updated_at = db.get(HouseholdList, uuid.UUID(created["id"])).updated_at
+    refused = client.patch(
+        second_path,
+        headers=auth_headers,
+        json={"checked": True, "text": "Changed", "quantity": "2 L", "note": None},
+    )
+    assert refused.status_code == 422 and refused.json()["error"]["code"] == "pantry_limit"
+    unchanged = client.get(f"/api/v1/lists/{created['id']}", headers=auth_headers).json()
+    assert unchanged["items"][1] == second
+    assert db.get(HouseholdList, uuid.UUID(created["id"])).updated_at == updated_at
+    assert len(client.get("/api/v1/pantry", headers=auth_headers).json()["items"]) == 1
+    assert client.patch(first_path, headers=auth_headers, json={"checked": True}).status_code == 200
+    assert (
+        client.patch(first_path, headers=auth_headers, json={"checked": False}).status_code == 200
+    )
+    assert (
+        client.patch(second_path, headers=auth_headers, json={"checked": True}).status_code == 200
+    )
+
+
+def test_deleting_checked_row_keeps_pantry_item(client, auth_headers):  # type: ignore[no-untyped-def]
+    created = _new(client, auth_headers)
+    item = _add(client, auth_headers, created["id"], "Telur", "first").json()
+    path = f"/api/v1/lists/{created['id']}/items/{item['id']}"
+    assert client.patch(path, headers=auth_headers, json={"checked": True}).status_code == 200
+    pantry = client.get("/api/v1/pantry", headers=auth_headers).json()["items"]
+    assert client.delete(path, headers=auth_headers).status_code == 204
+    assert client.get(f"/api/v1/lists/{created['id']}", headers=auth_headers).json()["items"] == []
+    assert client.get("/api/v1/pantry", headers=auth_headers).json()["items"] == pantry
+
+
+def test_deleting_checklist_keeps_pantry_item(client, auth_headers):  # type: ignore[no-untyped-def]
+    created = _new(client, auth_headers)
+    item = _add(client, auth_headers, created["id"], "Telur", "first").json()
+    assert client.patch(
+        f"/api/v1/lists/{created['id']}/items/{item['id']}",
+        headers=auth_headers,
+        json={"checked": True},
+    ).status_code == 200
+    pantry = client.get("/api/v1/pantry", headers=auth_headers).json()["items"]
+    assert client.delete(f"/api/v1/lists/{created['id']}", headers=auth_headers).status_code == 204
+    assert client.get("/api/v1/pantry", headers=auth_headers).json()["items"] == pantry

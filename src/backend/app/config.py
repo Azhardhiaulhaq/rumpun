@@ -37,6 +37,14 @@ class Settings(BaseSettings):
     # Bodies are kept only long enough for a person to review the candidate.
     inbound_retain_body_days: int = 30
 
+    # Cooking ideas for the pantry. Any OpenAI-compatible chat completions
+    # endpoint works; the URL is the base ending in /v1. Without it the ideas
+    # endpoint answers 503 instead of guessing.
+    recipe_api_url: str | None = None
+    recipe_api_key: str | None = None
+    recipe_model: str = "cc/claude-opus-5-5"
+    recipe_timeout_seconds: float = Field(default=90, gt=0)
+
     @field_validator("jwt_secret")
     @classmethod
     def reject_default_secret(cls, value: str) -> str:

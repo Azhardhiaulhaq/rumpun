@@ -3,7 +3,14 @@ from logging.config import fileConfig
 from sqlalchemy import engine_from_config, pool
 
 from alembic import context
-from app import list_models, location_models, models  # noqa: F401
+from app import (  # noqa: F401
+    debt_models,
+    finance_extras_models,
+    list_models,
+    location_models,
+    models,
+    pantry_models,
+)
 from app.config import get_settings
 from app.database import Base
 

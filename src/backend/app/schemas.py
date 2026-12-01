@@ -252,6 +252,8 @@ class CandidateSummary(ApiModel):
     # Proposed fields that Jev filled in rather than the email itself, so the
     # app can mark them as suggestions to check.
     suggested_fields: list[str] = Field(default_factory=list)
+    suggested_debt_id: uuid.UUID | None = None
+    learned_rule: bool = False
 
 
 class CandidateSourceResponse(ApiModel):
@@ -298,6 +300,27 @@ class CandidateConfirmRequest(ApiModel):
     account_id: uuid.UUID | None = None
     category_id: uuid.UUID | None = None
     destination_account_id: uuid.UUID | None = None
+    description: str | None = Field(default=None, min_length=1, max_length=240)
+    amount_atomic: int | None = Field(default=None, gt=0)
+    occurred_at: datetime | None = None
+    transaction_type: Literal["expense", "income", "transfer"] | None = None
+    debt_id: uuid.UUID | None = None
+
+
+class CandidateRuleResponse(ApiModel):
+    id: uuid.UUID
+    match_field: str
+    match_value: str
+    display_label: str
+    transaction_type: str | None = None
+    account_id: uuid.UUID | None = None
+    account_name: str | None = None
+    category_id: uuid.UUID | None = None
+    category_name: str | None = None
+    debt_id: uuid.UUID | None = None
+    debt_name: str | None = None
+    hit_count: int = 1
+    updated_at: datetime
 
 
 class ConfirmedCandidateResponse(ApiModel):
@@ -305,6 +328,57 @@ class ConfirmedCandidateResponse(ApiModel):
     candidate_state: CandidateState
     transaction_id: uuid.UUID
     replayed: bool = False
+
+
+class CandidateBulkConfirmItem(ApiModel):
+    candidate_id: uuid.UUID
+    version: int = Field(ge=1)
+    account_id: uuid.UUID | None = None
+    category_id: uuid.UUID | None = None
+    destination_account_id: uuid.UUID | None = None
+
+
+class CandidateBulkConfirmRequest(ApiModel):
+    items: list[CandidateBulkConfirmItem] = Field(min_length=1, max_length=100)
+
+
+class CandidateBulkFailure(ApiModel):
+    candidate_id: uuid.UUID
+    code: str
+    message: str
+
+
+class CandidateBulkConfirmResponse(ApiModel):
+    confirmed: list[ConfirmedCandidateResponse]
+    failed: list[CandidateBulkFailure]
+
+
+class CandidateBulkActionItem(ApiModel):
+    candidate_id: uuid.UUID
+    version: int = Field(ge=1)
+
+
+class CandidateBulkActionRequest(ApiModel):
+    action: Literal["reject", "duplicate"]
+    items: list[CandidateBulkActionItem] = Field(min_length=1, max_length=100)
+
+
+class CandidateBulkActionResponse(ApiModel):
+    updated_ids: list[uuid.UUID]
+    failed: list[CandidateBulkFailure]
+
+
+class CandidateBulkEditRequest(ApiModel):
+    items: list[CandidateBulkActionItem] = Field(min_length=1, max_length=100)
+    account_id: uuid.UUID | None = None
+    category_id: uuid.UUID | None = None
+    transaction_type: Literal["expense", "income", "transfer"] | None = None
+    destination_account_id: uuid.UUID | None = None
+
+
+class CandidateBulkEditResponse(ApiModel):
+    updated_ids: list[uuid.UUID]
+    failed: list[CandidateBulkFailure]
 
 
 class AccountResponse(ApiModel):
@@ -315,6 +389,38 @@ class AccountResponse(ApiModel):
     visibility: str
     minor_unit: int
     unit: str | None = None
+    status: str = "active"
+    transaction_count: int = 0
+    is_pinned: bool = False
+    owner_label: str | None = None
+
+
+class AccountUpdateRequest(ApiModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    status: Literal["active", "archived"] | None = None
+    is_pinned: bool | None = None
+    owner_label: str | None = Field(default=None, max_length=40)
+    clear_owner_label: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def nonblank_name(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("name must not be blank")
+        return value.strip() if value is not None else None
+
+    @field_validator("owner_label")
+    @classmethod
+    def clean_owner_label(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned if cleaned else None
+
+
+class AccountDeleteResponse(ApiModel):
+    account_id: uuid.UUID
+    action: Literal["deleted", "archived"]
 
 
 class AccountCreateRequest(ApiModel):
@@ -324,6 +430,7 @@ class AccountCreateRequest(ApiModel):
     minor_unit: int | None = Field(default=None, ge=0, le=8)
     unit: str | None = Field(default=None, min_length=1, max_length=40)
     visibility: str = "household"
+    owner_label: str | None = Field(default=None, max_length=40)
 
     @field_validator("name")
     @classmethod
@@ -352,6 +459,25 @@ class CategoryResponse(ApiModel):
     name: str
     category_type: str
     budget_atomic: int | None = None
+    transaction_count: int = 0
+
+
+class CategoryUpdateRequest(ApiModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    budget_atomic: int | None = Field(default=None, gt=0)
+
+    @field_validator("name")
+    @classmethod
+    def nonblank_name(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Category name cannot be blank")
+        return value.strip() if value is not None else None
+
+
+class CategoryDeleteResponse(ApiModel):
+    category_id: uuid.UUID
+    reassigned_to: uuid.UUID | None = None
+    reassigned_count: int = 0
 
 
 class CategoryCreateRequest(ApiModel):
@@ -401,18 +527,45 @@ class TransactionResponse(ApiModel):
     direction: str = "in"
     minor_unit: int = 2
     account_id: uuid.UUID | None = None
+    account_name: str | None = None
     destination_account_id: uuid.UUID | None = None
+    destination_account_name: str | None = None
     destination_amount_atomic: int | None = None
     destination_currency: str | None = None
     destination_minor_unit: int | None = None
     reverses_transaction_id: uuid.UUID | None = None
     category_id: uuid.UUID | None = None
+    category_name: str | None = None
     created_at: datetime
+
+
+class TransactionSummary(ApiModel):
+    income_by_currency: dict[str, int] = Field(default_factory=dict)
+    expense_by_currency: dict[str, int] = Field(default_factory=dict)
+    net_by_currency: dict[str, int] = Field(default_factory=dict)
+    total_count: int = 0
 
 
 class TransactionList(ApiModel):
     items: list[TransactionResponse]
     next_cursor: str | None = None
+    summary: TransactionSummary | None = None
+
+
+class TransactionUpdateRequest(ApiModel):
+    description: str | None = Field(default=None, min_length=1, max_length=240)
+    category_id: uuid.UUID | None = None
+    clear_category: bool = False
+    occurred_at: datetime | None = None
+    amount_atomic: int | None = Field(default=None, gt=0)
+    account_id: uuid.UUID | None = None
+
+    @field_validator("description")
+    @classmethod
+    def nonblank_description(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("description must not be blank")
+        return value.strip() if value is not None else None
 
 
 class BalanceCorrectionRequest(ApiModel):
@@ -543,3 +696,222 @@ class InboundEmailResult(ApiModel):
     reason: str | None = None
     candidate_id: uuid.UUID | None = None
     confidence_bps: int | None = None
+
+
+class DebtCreateRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=160)
+    counterparty: str = Field(min_length=1, max_length=120)
+    direction: Literal["payable", "receivable"] = "payable"
+    principal_atomic: int = Field(gt=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=12)
+    minor_unit: int | None = Field(default=None, ge=0, le=8)
+    started_at: datetime | None = None
+    due_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=1000)
+    account_id: uuid.UUID | None = None
+    origin_transaction_id: uuid.UUID | None = None
+
+    @field_validator("name", "counterparty")
+    @classmethod
+    def nonblank_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("field must not be blank")
+        return value.strip()
+
+    @model_validator(mode="after")
+    def exclusive_origin(self) -> "DebtCreateRequest":
+        if self.account_id is not None and self.origin_transaction_id is not None:
+            raise ValueError("Choose either account_id or origin_transaction_id, not both")
+        return self
+
+
+class DebtUpdateRequest(ApiModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    counterparty: str | None = Field(default=None, min_length=1, max_length=120)
+    principal_atomic: int | None = Field(default=None, gt=0)
+    due_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=1000)
+    status: Literal["active", "settled"] | None = None
+
+    @field_validator("name", "counterparty")
+    @classmethod
+    def nonblank_optional(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("field must not be blank")
+        return value.strip() if value is not None else None
+
+
+class DebtPaymentCreateRequest(ApiModel):
+    amount_atomic: int | None = Field(default=None, gt=0)
+    occurred_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=240)
+    account_id: uuid.UUID | None = None
+    ledger_transaction_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def valid_source(self) -> "DebtPaymentCreateRequest":
+        if self.account_id is not None and self.ledger_transaction_id is not None:
+            raise ValueError("Choose either account_id or ledger_transaction_id, not both")
+        if self.ledger_transaction_id is None and self.amount_atomic is None:
+            raise ValueError("amount_atomic is required when not linking an existing transaction")
+        return self
+
+
+class DebtPaymentResponse(ApiModel):
+    id: uuid.UUID
+    debt_id: uuid.UUID
+    amount_atomic: int
+    currency: str
+    minor_unit: int
+    occurred_at: datetime
+    note: str | None = None
+    ledger_transaction_id: uuid.UUID | None = None
+    account_name: str | None = None
+    created_at: datetime
+
+
+class DebtResponse(ApiModel):
+    id: uuid.UUID
+    name: str
+    counterparty: str
+    direction: Literal["payable", "receivable"]
+    principal_atomic: int
+    paid_atomic: int
+    remaining_atomic: int
+    currency: str
+    minor_unit: int
+    started_at: datetime
+    due_at: datetime | None = None
+    note: str | None = None
+    status: Literal["active", "settled"]
+    origin_transaction_id: uuid.UUID | None = None
+    payment_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class DebtDetailResponse(DebtResponse):
+    payments: list[DebtPaymentResponse] = Field(default_factory=list)
+
+
+class DebtListResponse(ApiModel):
+    items: list[DebtResponse]
+    payable_by_currency: dict[str, int]
+    receivable_by_currency: dict[str, int]
+
+
+class CashflowResponse(ApiModel):
+    month: str
+    currency: str
+    minor_unit: int
+    income_atomic: int
+    expense_atomic: int
+    net_atomic: int
+    debt_paid_atomic: int = 0
+    savings_rate_bps: int | None = None
+
+
+class RecurringBillCreateRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=140)
+    amount_atomic: int = Field(gt=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=12)
+    minor_unit: int | None = Field(default=None, ge=0, le=8)
+    due_day: int = Field(ge=1, le=31)
+    category_id: uuid.UUID | None = None
+    account_id: uuid.UUID | None = None
+    debt_id: uuid.UUID | None = None
+    remind_days_before: int = Field(default=2, ge=0, le=14)
+    note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("name")
+    @classmethod
+    def nonblank_bill_name(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("name must not be blank")
+        return value.strip()
+
+
+class RecurringBillUpdateRequest(ApiModel):
+    name: str | None = Field(default=None, min_length=1, max_length=140)
+    amount_atomic: int | None = Field(default=None, gt=0)
+    due_day: int | None = Field(default=None, ge=1, le=31)
+    category_id: uuid.UUID | None = None
+    clear_category: bool = False
+    account_id: uuid.UUID | None = None
+    clear_account: bool = False
+    debt_id: uuid.UUID | None = None
+    clear_debt: bool = False
+    remind_days_before: int | None = Field(default=None, ge=0, le=14)
+    is_active: bool | None = None
+    note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("name")
+    @classmethod
+    def nonblank_opt_bill_name(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("name must not be blank")
+        return value.strip() if value is not None else None
+
+
+class RecurringBillPayRequest(ApiModel):
+    month: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    amount_atomic: int | None = Field(default=None, gt=0)
+    account_id: uuid.UUID | None = None
+    occurred_at: datetime | None = None
+    record_transaction: bool = True
+
+
+class RecurringBillResponse(ApiModel):
+    id: uuid.UUID
+    name: str
+    amount_atomic: int
+    currency: str
+    minor_unit: int
+    due_day: int
+    due_date: str
+    days_until_due: int
+    is_overdue: bool
+    is_paid: bool
+    paid_at: datetime | None = None
+    paid_amount_atomic: int | None = None
+    period_month: str
+    category_id: uuid.UUID | None = None
+    category_name: str | None = None
+    account_id: uuid.UUID | None = None
+    account_name: str | None = None
+    debt_id: uuid.UUID | None = None
+    debt_name: str | None = None
+    remind_days_before: int
+    is_active: bool
+    note: str | None = None
+
+
+class RecurringBillListResponse(ApiModel):
+    month: str
+    currency: str
+    minor_unit: int
+    total_due_atomic: int
+    total_paid_atomic: int
+    remaining_atomic: int
+    unpaid_count: int
+    items: list[RecurringBillResponse]
+
+
+class ReceiptParseRequest(ApiModel):
+    image_base64: str = Field(min_length=16, max_length=6_000_000)
+    mime_type: Literal["image/jpeg", "image/png", "image/webp"] = "image/jpeg"
+    hint: str | None = Field(default=None, max_length=200)
+
+
+class ReceiptParseResponse(ApiModel):
+    amount_atomic: int | None = None
+    currency: str = "IDR"
+    description: str | None = None
+    occurred_at: datetime | None = None
+    transaction_type: Literal["expense", "income", "transfer"] = "expense"
+    suggested_category_id: uuid.UUID | None = None
+    suggested_category_name: str | None = None
+    suggested_account_id: uuid.UUID | None = None
+    suggested_account_name: str | None = None
+    confidence: Literal["high", "medium", "low"] = "medium"
+    notes: str | None = None

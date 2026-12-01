@@ -5,17 +5,12 @@ import 'package:flutter/services.dart';
 
 import '../api/auth_repository.dart';
 import '../main.dart' show AppColors, describeAuthError;
+import '../pantry/cookbook.dart';
+import '../pantry/pantry_screen.dart';
 import '../tunas/tunas.dart';
 import 'grocery_groups.dart';
 import 'list_cover.dart';
 import 'lists_repository.dart';
-
-const _apricot = Color(0xFFFFE9DB);
-
-Duration _motion(BuildContext context, int ms) =>
-    MediaQuery.disableAnimationsOf(context)
-    ? Duration.zero
-    : Duration(milliseconds: ms);
 
 String _initials(String? name) {
   if (name == null || name.trim().isEmpty) return '?';
@@ -23,7 +18,8 @@ String _initials(String? name) {
   return words.take(2).map((w) => w.characters.first.toUpperCase()).join();
 }
 
-/// Household lists: groceries and notes both partners keep together.
+/// The Daftar tab: shared shopping lists and notes, and the household pantry
+/// ("Dapur") those groceries end up in.
 class ListsScreen extends StatefulWidget {
   const ListsScreen({super.key, required this.auth, this.openListId});
   final AuthRepository auth;
@@ -38,7 +34,10 @@ class ListsScreen extends StatefulWidget {
 class _ListsScreenState extends State<ListsScreen> {
   late final ListsRepository _repo = ListsRepository(widget.auth);
   late Future<List<ListSummary>> _lists = _repo.lists();
+  final _pantryKey = GlobalKey<PantryScreenState>();
   bool? _notify;
+  int _tab = 0;
+  bool _pantryOpened = false;
 
   bool get _canEdit =>
       !const {'viewer', 'child'}.contains(widget.auth.session?.household?.role);
@@ -66,29 +65,26 @@ class _ListsScreenState extends State<ListsScreen> {
     await next.then<void>((_) {}, onError: (Object _) {});
   }
 
+  void _selectTab(int tab) {
+    if (tab == 1 && _pantryOpened) _pantryKey.currentState?.refresh();
+    setState(() {
+      _tab = tab;
+      if (tab == 1) _pantryOpened = true;
+    });
+  }
+
   Future<void> _open(String id) async {
-    await Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        transitionDuration: _motion(context, 320),
-        reverseTransitionDuration: _motion(context, 240),
-        pageBuilder: (_, _, _) =>
-            ListDetailScreen(repo: _repo, listId: id, canEdit: _canEdit),
-        transitionsBuilder: (_, animation, _, child) {
-          final curved = CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOutCubic,
-          );
-          return FadeTransition(
-            opacity: curved,
-            child: SlideTransition(
-              position: Tween(
-                begin: const Offset(0, .06),
-                end: Offset.zero,
-              ).animate(curved),
-              child: child,
-            ),
-          );
-        },
+    await Navigator.of(context).push<void>(
+      cookbookRoute(
+        context,
+        ListDetailScreen(
+          repo: _repo,
+          listId: id,
+          canEdit: _canEdit,
+          onShowPantry: () {
+            if (mounted) _selectTab(1);
+          },
+        ),
       ),
     );
     if (mounted) await _refresh();
@@ -124,90 +120,207 @@ class _ListsScreenState extends State<ListsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      bottom: false,
-      child: RefreshIndicator(
-        color: AppColors.forest,
-        onRefresh: _refresh,
-        child: FutureBuilder<List<ListSummary>>(
-          future: _lists,
-          builder: (context, snapshot) {
-            final lists = snapshot.data;
-            final open = lists?.fold<int>(0, (n, l) => n + l.openCount) ?? 0;
-            final children = <Widget>[
-              _Header(
-                openCount: open,
-                listCount: lists?.length,
-                canEdit: _canEdit,
-                onCreate: _create,
+    return Material(
+      color: AppColors.surface,
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+              child: Semantics(
+                header: true,
+                child: Text('Daftar', style: serif(30)),
               ),
-              const SizedBox(height: 22),
-            ];
-            if (snapshot.hasError) {
-              children.add(
-                _TunasMessage(
-                  mood: TunasMood.puzzled,
-                  title: 'Daftar belum termuat',
-                  message: describeAuthError(snapshot.error!),
-                  action: 'Coba lagi',
-                  onAction: _refresh,
-                ),
-              );
-            } else if (lists == null) {
-              children.add(
-                const _TunasMessage(
-                  mood: TunasMood.sleepy,
-                  title: 'Memuat daftar…',
-                  message: 'Tunas sedang mengambil catatan rumah.',
-                ),
-              );
-            } else if (lists.isEmpty) {
-              children.add(
-                _TunasMessage(
-                  mood: TunasMood.idle,
-                  basket: true,
-                  title: 'Bakulnya masih kosong',
-                  message: _canEdit
-                      ? 'Buat daftar belanja bulanan atau catatan, lalu isi bareng dari HP masing-masing.'
-                      : 'Belum ada daftar di rumah ini.',
-                  action: _canEdit ? 'Buat daftar pertama' : null,
-                  onAction: _canEdit ? _create : null,
-                ),
-              );
-            } else {
-              for (final (index, list) in lists.indexed) {
-                children.add(
-                  _Appear(
-                    index: index,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _ListCard(list: list, onTap: () => _open(list.id)),
-                    ),
-                  ),
-                );
-              }
-            }
-            if (_notify != null) {
-              children.addAll([
-                const SizedBox(height: 18),
-                _NotifyRow(value: _notify!, onChanged: _toggleNotify),
-              ]);
-            }
-            return ListView(
-              key: const PageStorageKey('lists'),
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-              children: children,
-            );
-          },
+            ),
+            _Tabs(
+              selected: _tab,
+              labels: const ['Belanja & catatan', 'Dapur'],
+              onSelect: _selectTab,
+            ),
+            Expanded(
+              child: IndexedStack(
+                index: _tab,
+                children: [
+                  _overview(),
+                  if (_pantryOpened)
+                    PantryScreen(
+                      key: _pantryKey,
+                      auth: widget.auth,
+                      canEdit: _canEdit,
+                    )
+                  else
+                    const SizedBox.shrink(),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  Widget _overview() => RefreshIndicator(
+    color: AppColors.forest,
+    onRefresh: _refresh,
+    child: FutureBuilder<List<ListSummary>>(
+      future: _lists,
+      builder: (context, snapshot) {
+        final lists = snapshot.data;
+        final open = lists?.fold<int>(0, (n, l) => n + l.openCount) ?? 0;
+        final children = <Widget>[
+          _OverviewHeader(
+            openCount: open,
+            listCount: lists?.length,
+            canEdit: _canEdit,
+            onCreate: _create,
+          ),
+          const SizedBox(height: 12),
+        ];
+        if (snapshot.hasError) {
+          children.add(
+            TunasNote(
+              mood: TunasMood.puzzled,
+              title: 'Daftar belum termuat',
+              message: describeAuthError(snapshot.error!),
+              action: 'Coba lagi',
+              actionIcon: Icons.refresh_rounded,
+              onAction: _refresh,
+            ),
+          );
+        } else if (lists == null) {
+          children.add(
+            const TunasNote(
+              mood: TunasMood.sleepy,
+              title: 'Memuat daftar…',
+              message: 'Tunas sedang mengambil catatan rumah.',
+            ),
+          );
+        } else if (lists.isEmpty) {
+          children.add(
+            TunasNote(
+              mood: TunasMood.idle,
+              basket: true,
+              title: 'Bakulnya masih kosong',
+              message: _canEdit
+                  ? 'Buat daftar belanja bulanan atau catatan, lalu isi bareng dari HP masing-masing.'
+                  : 'Belum ada daftar di rumah ini.',
+              action: _canEdit ? 'Buat daftar pertama' : null,
+              onAction: _canEdit ? _create : null,
+            ),
+          );
+        } else {
+          children.add(
+            const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+          );
+          for (final list in lists) {
+            children.add(_ListRow(list: list, onTap: () => _open(list.id)));
+          }
+        }
+        if (_notify != null) {
+          children.addAll([
+            const SizedBox(height: 24),
+            _NotifyRow(value: _notify!, onChanged: _toggleNotify),
+          ]);
+        }
+        return ListView(
+          key: const PageStorageKey('lists'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+          children: children,
+        );
+      },
+    ),
+  );
 }
 
-class _Header extends StatelessWidget {
-  const _Header({
+class _Tabs extends StatelessWidget {
+  const _Tabs({
+    required this.selected,
+    required this.labels,
+    required this.onSelect,
+  });
+  final int selected;
+  final List<String> labels;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.paper,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, label) in labels.indexed) ...[
+                if (index > 0) const SizedBox(width: 4),
+                Expanded(
+                  flex: index == 0 ? 2 : 1,
+                  child: Semantics(
+                    button: true,
+                    selected: index == selected,
+                    child: Material(
+                      color: index == selected
+                          ? const Color(0xFFEDF2ED)
+                          : Colors.transparent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(
+                          color: index == selected
+                              ? AppColors.forest
+                              : Colors.transparent,
+                        ),
+                      ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => onSelect(index),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
+                            child: Center(
+                              child: Text(
+                                label,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  height: 1.3,
+                                  fontWeight: index == selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                  color: index == selected
+                                      ? AppColors.forest
+                                      : AppColors.mutedInk,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _OverviewHeader extends StatelessWidget {
+  const _OverviewHeader({
     required this.openCount,
     required this.listCount,
     required this.canEdit,
@@ -231,25 +344,10 @@ class _Header extends StatelessWidget {
       spacing: 12,
       runSpacing: 12,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Daftar', style: Theme.of(context).textTheme.headlineMedium),
-            const SizedBox(height: 2),
-            Text(
-              summary,
-              style: const TextStyle(color: AppColors.mutedInk, fontSize: 13.5),
-            ),
-          ],
-        ),
+        Text(summary, style: metaStyle),
         if (canEdit && (listCount ?? 0) > 0)
           FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: _apricot,
-              foregroundColor: AppColors.deepClay,
-              minimumSize: const Size(48, 48),
-            ),
+            style: apricotButton,
             onPressed: onCreate,
             icon: const Icon(Icons.add, size: 20),
             label: const Text('Daftar baru'),
@@ -259,94 +357,9 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// Tunas plus a short explanation: the empty, loading, and error states.
-class _TunasMessage extends StatelessWidget {
-  const _TunasMessage({
-    required this.mood,
-    required this.title,
-    required this.message,
-    this.basket = false,
-    this.action,
-    this.onAction,
-  });
-  final TunasMood mood;
-  final String title;
-  final String message;
-  final bool basket;
-  final String? action;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    child: Container(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1F6EF),
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Column(
-        children: [
-          Tunas(size: 150, mood: mood, inBasket: basket),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.mutedInk, height: 1.5),
-          ),
-          if (action != null && onAction != null) ...[
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: _apricot,
-                foregroundColor: AppColors.deepClay,
-              ),
-              onPressed: onAction,
-              icon: const Icon(Icons.add, size: 20),
-              label: Text(action!),
-            ),
-          ],
-        ],
-      ),
-    ),
-  );
-}
-
-/// Cards slide up one after another on first load, so a long list does not
-/// arrive as one flat block.
-class _Appear extends StatelessWidget {
-  const _Appear({required this.index, required this.child});
-  final int index;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final duration = _motion(context, 320 + 60 * index.clamp(0, 6));
-    if (duration == Duration.zero) return child;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: duration,
-      curve: Curves.easeOutCubic,
-      builder: (context, value, child) => Opacity(
-        opacity: value,
-        child: Transform.translate(
-          offset: Offset(0, 16 * (1 - value)),
-          child: child,
-        ),
-      ),
-      child: child,
-    );
-  }
-}
-
-class _ListCard extends StatelessWidget {
-  const _ListCard({required this.list, required this.onTap});
+/// One list on the overview: cover tile, serif name, status, progress.
+class _ListRow extends StatelessWidget {
+  const _ListRow({required this.list, required this.onTap});
   final ListSummary list;
   final VoidCallback onTap;
 
@@ -361,58 +374,40 @@ class _ListCard extends StatelessWidget {
         : list.openCount == 0
         ? 'Semua sudah dibeli'
         : '${list.openCount} lagi';
-    return Material(
-      color: tint.ground,
-      borderRadius: BorderRadius.circular(22),
+    return DecoratedBox(
+      decoration: const BoxDecoration(border: hairlineBorder),
       child: InkWell(
-        borderRadius: BorderRadius.circular(22),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ListCoverIcon(
-                icon: list.icon,
-                tint: ListTint(
-                  tint.key,
-                  tint.label,
-                  Colors.white,
-                  tint.ink,
-                  tint.accent,
-                ),
-                size: 54,
-              ),
+              ListCoverIcon(icon: list.icon, tint: tint, size: 40),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      list.name,
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: tint.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
+                    Text(list.name, style: serif(18)),
+                    const SizedBox(height: 3),
                     Text(
                       status,
-                      style: TextStyle(
-                        color: tint.ink,
-                        fontSize: 13,
+                      style: const TextStyle(
+                        color: AppColors.ink,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     if (list.preview.isNotEmpty) ...[
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 2),
                       Text(
                         list.preview.join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: tint.ink.withValues(alpha: .8),
-                          fontSize: 12.5,
+                        style: const TextStyle(
+                          color: AppColors.mutedInk,
+                          fontSize: 13,
                         ),
                       ),
                     ],
@@ -421,7 +416,12 @@ class _ListCard extends StatelessWidget {
               ),
               if (!list.isNote && list.itemCount > 0) ...[
                 const SizedBox(width: 10),
-                ProgressRing(done: done, total: list.itemCount, tint: tint),
+                ProgressRing(
+                  done: done,
+                  total: list.itemCount,
+                  tint: tint,
+                  size: 40,
+                ),
               ],
             ],
           ),
@@ -438,10 +438,10 @@ class _NotifyRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
-    decoration: BoxDecoration(
-      border: Border.all(color: AppColors.hairline),
-      borderRadius: BorderRadius.circular(18),
+    decoration: const BoxDecoration(
+      border: Border.symmetric(
+        horizontal: BorderSide(color: AppColors.hairline),
+      ),
     ),
     child: SwitchListTile(
       contentPadding: EdgeInsets.zero,
@@ -453,7 +453,7 @@ class _NotifyRow extends StatelessWidget {
       ),
       subtitle: const Text(
         'Beberapa tambahan sekaligus jadi satu notifikasi.',
-        style: TextStyle(fontSize: 12.5),
+        style: TextStyle(fontSize: 12.5, color: AppColors.mutedInk),
       ),
     ),
   );
@@ -531,7 +531,7 @@ class _ListCoverSheetState extends State<ListCoverSheet> {
           Row(
             children: [
               AnimatedSwitcher(
-                duration: _motion(context, 200),
+                duration: motion(context, 200),
                 transitionBuilder: (child, animation) =>
                     ScaleTransition(scale: animation, child: child),
                 child: ListCoverIcon(
@@ -676,7 +676,7 @@ class _Choice extends StatelessWidget {
         onTap: onTap,
         radius: 30,
         child: AnimatedContainer(
-          duration: _motion(context, 150),
+          duration: motion(context, 150),
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
@@ -698,10 +698,14 @@ class ListDetailScreen extends StatefulWidget {
     required this.repo,
     required this.listId,
     required this.canEdit,
+    this.onShowPantry,
   });
   final ListsRepository repo;
   final String listId;
   final bool canEdit;
+
+  /// Switches the Daftar tab to Dapur, offered after bought items move there.
+  final VoidCallback? onShowPantry;
 
   @override
   State<ListDetailScreen> createState() => _ListDetailScreenState();
@@ -715,11 +719,8 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
   final _newItem = TextEditingController();
   final _newItemFocus = FocusNode();
   final _body = TextEditingController();
-  final _tunas = GlobalKey<TunasState>();
   String _savedBody = '';
   String _pendingClientId = '';
-  String? _justAdded;
-  bool _celebrate = false;
 
   @override
   void initState() {
@@ -775,7 +776,7 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
     final parsed = splitQuantity(text);
     setState(() => _busy = true);
     try {
-      final added = await widget.repo.addItem(
+      await widget.repo.addItem(
         widget.listId,
         clientId: _pendingClientId,
         text: parsed.$1,
@@ -783,9 +784,6 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
       );
       _pendingClientId = widget.repo.newClientId();
       _newItem.clear();
-      _justAdded = added.id;
-      _celebrate = false;
-      _tunas.currentState?.play(TunasMood.hop);
       HapticFeedback.lightImpact();
       await _load();
     } catch (error) {
@@ -811,18 +809,29 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
         after.every((entry) => entry.checked) &&
         before.any((entry) => !entry.checked);
     if (finished) {
-      setState(() => _celebrate = true);
-      _tunas.currentState?.play(TunasMood.bloom);
       HapticFeedback.heavyImpact();
     } else if (checked) {
-      _tunas.currentState?.play(TunasMood.wave);
       HapticFeedback.selectionClick();
-    } else {
-      setState(() => _celebrate = false);
     }
     try {
       await widget.repo.editItem(widget.listId, item.id, {'checked': checked});
       await _load();
+      if (mounted && checked && !item.checked) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${item.text} masuk Dapur'),
+            action: widget.onShowPantry == null
+                ? null
+                : SnackBarAction(
+                    label: 'Lihat',
+                    onPressed: () {
+                      if (mounted) Navigator.of(context).pop();
+                      widget.onShowPantry!();
+                    },
+                  ),
+          ),
+        );
+      }
     } catch (error) {
       if (mounted) _replace(before);
       _toast(error);
@@ -883,6 +892,7 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
     }
   }
 
+
   Future<void> _saveBody() async {
     final detail = _detail;
     if (detail == null || _body.text == _savedBody) return;
@@ -894,7 +904,6 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
         _detail = saved;
         _savedBody = saved.body;
       });
-      _tunas.currentState?.play(TunasMood.wave);
     } catch (error) {
       _toast(error);
     } finally {
@@ -920,12 +929,7 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
       case 'clear':
         try {
           final cleared = await widget.repo.clearChecked(widget.listId);
-          if (mounted) {
-            setState(() {
-              _detail = cleared;
-              _celebrate = false;
-            });
-          }
+          if (mounted) setState(() => _detail = cleared);
         } catch (error) {
           _toast(error);
         }
@@ -1001,9 +1005,9 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
       child: Scaffold(
         backgroundColor: AppColors.surface,
         appBar: AppBar(
-          backgroundColor: tint.ground,
+          backgroundColor: AppColors.surface,
           surfaceTintColor: Colors.transparent,
-          foregroundColor: tint.ink,
+          foregroundColor: AppColors.ink,
           title: const SizedBox.shrink(),
           actions: [
             if (detail != null && widget.canEdit)
@@ -1056,70 +1060,56 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
         : done == total
         ? 'Semua sudah dibeli. Hore!'
         : '${total - done} lagi dari $total barang.';
-    final small = MediaQuery.sizeOf(context).width < 360;
-    return Container(
-      color: tint.ground,
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ListCoverIcon(
-                icon: detail.summary.icon,
-                tint: ListTint(
-                  tint.key,
-                  tint.label,
-                  Colors.white,
-                  tint.ink,
-                  tint.accent,
+              ListCoverIcon(icon: detail.summary.icon, tint: tint, size: 40),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(detail.summary.name, style: serif(24)),
+                    ),
+                    const SizedBox(height: 4),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(line, style: metaStyle),
+                    ),
+                  ],
                 ),
-                size: 48,
-              ),
-              const Spacer(),
-              Tunas(
-                key: _tunas,
-                size: small ? 76 : 96,
-                mood: _celebrate ? TunasMood.bloom : TunasMood.idle,
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            detail.summary.name,
-            style: TextStyle(
-              fontSize: 26,
-              height: 1.15,
-              fontWeight: FontWeight.w800,
-              color: tint.ink,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              line,
-              style: TextStyle(color: tint.ink, fontWeight: FontWeight.w600),
-            ),
-          ),
-          if (!isNote && total > 0) ...[
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: done / total),
-                duration: _motion(context, 450),
-                curve: Curves.easeOutCubic,
-                builder: (context, value, _) => LinearProgressIndicator(
-                  value: value,
-                  minHeight: 8,
-                  color: tint.accent,
-                  backgroundColor: Colors.white,
-                ),
-              ),
+          if (!isNote) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Centang belanjaan agar otomatis masuk Dapur. Batalkan centang untuk mengeluarkannya dari Dapur.',
+              style: metaStyle,
             ),
           ],
+          const SizedBox(height: 14),
+          if (!isNote && total > 0)
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: done / total),
+              duration: motion(context, 450),
+              curve: Curves.easeOutCubic,
+              builder: (context, value, _) => LinearProgressIndicator(
+                value: value,
+                minHeight: 3,
+                color: tint.accent,
+                backgroundColor: AppColors.hairline,
+              ),
+            )
+          else
+            const Divider(height: 1, thickness: 1, color: AppColors.hairline),
         ],
       ),
     );
@@ -1127,21 +1117,25 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
 
   Widget _buildBody(ListDetail? detail, ListTint tint) {
     if (detail == null) {
-      return Padding(
+      return ListView(
         padding: const EdgeInsets.all(20),
-        child: _loadError != null
-            ? _TunasMessage(
-                mood: TunasMood.puzzled,
-                title: 'Daftar belum termuat',
-                message: describeAuthError(_loadError!),
-                action: 'Coba lagi',
-                onAction: _load,
-              )
-            : const _TunasMessage(
-                mood: TunasMood.sleepy,
-                title: 'Memuat…',
-                message: 'Sebentar, Tunas mengambil isi daftar.',
-              ),
+        children: [
+          if (_loadError != null)
+            TunasNote(
+              mood: TunasMood.puzzled,
+              title: 'Daftar belum termuat',
+              message: describeAuthError(_loadError!),
+              action: 'Coba lagi',
+              actionIcon: Icons.refresh_rounded,
+              onAction: _load,
+            )
+          else
+            const TunasNote(
+              mood: TunasMood.sleepy,
+              title: 'Memuat…',
+              message: 'Sebentar, Tunas mengambil isi daftar.',
+            ),
+        ],
       );
     }
     if (detail.summary.isNote) {
@@ -1163,9 +1157,7 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
       final order = [...groceryGroups, otherGroup];
       final usedGroups = order.where(byGroup.containsKey).toList();
       for (final group in usedGroups) {
-        if (usedGroups.length > 1) {
-          sections.add(_SectionLabel(group.label, inset: false));
-        }
+        if (usedGroups.length > 1) sections.add(SectionLabel(group.label));
         sections.addAll(byGroup[group]!.map((item) => _row(item, tint)));
       }
     } else {
@@ -1179,15 +1171,14 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
             onRefresh: _load,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.only(bottom: 20),
+              padding: const EdgeInsets.only(bottom: 24),
               children: [
-                // The hero scrolls with the items so a short screen with
+                // The header scrolls with the items so a short screen with
                 // large text still has room for the list itself.
                 _hero(detail, tint),
-                const SizedBox(height: 8),
                 if (detail.items.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+                    padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
                     child: Text(
                       widget.canEdit
                           ? 'Ketik barang di bawah, misalnya "Telur 1 kg". Geser ke kanan untuk mencentang, ke kiri untuk menghapus.'
@@ -1201,14 +1192,17 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
                   ),
                 for (final section in sections)
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: section,
                   ),
                 if (done.isNotEmpty) ...[
-                  _SectionLabel('Sudah dibeli (${done.length})'),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: SectionLabel('Sudah dibeli (${done.length})'),
+                  ),
                   for (final item in done)
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: _row(item, tint),
                     ),
                 ],
@@ -1216,7 +1210,7 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
             ),
           ),
         ),
-        if (widget.canEdit) _composer(tint),
+        if (widget.canEdit) _composer(),
       ],
     );
   }
@@ -1234,7 +1228,6 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
       who: who,
       whoLabel: item.checked ? 'Dicentang' : 'Ditambahkan',
       tint: tint,
-      fresh: item.id == _justAdded,
       onToggle: widget.canEdit ? () => _setChecked(item, !item.checked) : null,
       onEdit: widget.canEdit ? () => _editItem(item) : null,
     );
@@ -1243,7 +1236,7 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
       key: ValueKey('swipe-${item.id}'),
       background: _SwipeHint(
         alignment: Alignment.centerLeft,
-        color: tint.accent,
+        color: AppColors.forest,
         icon: item.checked ? Icons.undo_rounded : Icons.check_rounded,
         label: item.checked ? 'Belum' : 'Beres',
       ),
@@ -1267,12 +1260,12 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
 
   // The composer is pinned; capping its text growth keeps the list visible
   // above it on small phones with very large text.
-  Widget _composer(ListTint tint) => MediaQuery.withClampedTextScaling(
+  Widget _composer() => MediaQuery.withClampedTextScaling(
     maxScaleFactor: 1.3,
-    child: _composerBody(tint),
+    child: _composerBody(),
   );
 
-  Widget _composerBody(ListTint tint) => Container(
+  Widget _composerBody() => Container(
     decoration: const BoxDecoration(
       color: Colors.white,
       border: Border(top: BorderSide(color: AppColors.hairline)),
@@ -1299,14 +1292,17 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
                   hintText: 'Tambah barang, mis. Telur 1 kg',
                   counterText: '',
                   isDense: true,
-                  fillColor: tint.ground.withValues(alpha: .5),
+                  fillColor: AppColors.paper,
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide(color: tint.ink, width: 2),
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                      color: AppColors.forest,
+                      width: 2,
+                    ),
                   ),
                 ),
               ),
@@ -1315,9 +1311,12 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
             IconButton.filled(
               tooltip: 'Tambahkan',
               style: IconButton.styleFrom(
-                backgroundColor: _apricot,
+                backgroundColor: apricot,
                 foregroundColor: AppColors.deepClay,
                 minimumSize: const Size(52, 52),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               onPressed: _busy ? null : _add,
               icon: const Icon(Icons.add_rounded, size: 26),
@@ -1372,27 +1371,6 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
   );
 }
 
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.label, {this.inset = true});
-  final String label;
-  final bool inset;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(inset ? 20 : 8, 18, inset ? 20 : 8, 6),
-    child: Semantics(
-      header: true,
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: AppColors.mutedInk,
-          fontWeight: FontWeight.w800,
-          fontSize: 13,
-        ),
-      ),
-    ),
-  );
-}
-
 class _SwipeHint extends StatelessWidget {
   const _SwipeHint({
     required this.alignment,
@@ -1406,12 +1384,8 @@ class _SwipeHint extends StatelessWidget {
   final String label;
   @override
   Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.symmetric(vertical: 3),
+    color: color,
     padding: const EdgeInsets.symmetric(horizontal: 22),
-    decoration: BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(18),
-    ),
     alignment: alignment,
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -1430,6 +1404,7 @@ class _SwipeHint extends StatelessWidget {
   );
 }
 
+/// One list item, square to the hairline rules of the page.
 class _ItemRow extends StatelessWidget {
   const _ItemRow({
     super.key,
@@ -1438,7 +1413,6 @@ class _ItemRow extends StatelessWidget {
     required this.who,
     required this.whoLabel,
     required this.tint,
-    required this.fresh,
     required this.onToggle,
     required this.onEdit,
   });
@@ -1447,112 +1421,91 @@ class _ItemRow extends StatelessWidget {
   final String? who;
   final String whoLabel;
   final ListTint tint;
-  final bool fresh;
   final VoidCallback? onToggle;
   final VoidCallback? onEdit;
 
   @override
-  Widget build(BuildContext context) {
-    final row = Material(
-      color: item.checked ? Colors.transparent : const Color(0xFFF8F8F6),
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onToggle,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
-          child: Row(
-            children: [
-              Semantics(
-                checked: item.checked,
-                label: item.text,
-                child: _Check(checked: item.checked, tint: tint),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AnimatedDefaultTextStyle(
-                      duration: _motion(context, 200),
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: item.checked
-                            ? AppColors.mutedInk
-                            : AppColors.ink,
-                        decoration: item.checked
-                            ? TextDecoration.lineThrough
-                            : TextDecoration.none,
-                        decorationColor: AppColors.mutedInk,
-                        decorationThickness: 2,
-                      ),
-                      child: Text(item.text),
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    child: InkWell(
+      onTap: onToggle,
+      child: Container(
+        decoration: const BoxDecoration(border: hairlineBorder),
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Semantics(
+              checked: item.checked,
+              label: item.text,
+              child: _Check(checked: item.checked, tint: tint),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedDefaultTextStyle(
+                    duration: motion(context, 200),
+                    style: TextStyle(
+                      fontFamily: 'NotoSans',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: item.checked ? AppColors.mutedInk : AppColors.ink,
+                      decoration: item.checked
+                          ? TextDecoration.lineThrough
+                          : TextDecoration.none,
+                      decorationColor: AppColors.mutedInk,
+                      decorationThickness: 2,
                     ),
-                    if (details.isNotEmpty)
-                      Text(
-                        details,
-                        style: const TextStyle(
-                          color: AppColors.mutedInk,
-                          fontSize: 13,
-                        ),
+                    child: Text(item.text),
+                  ),
+                  if (details.isNotEmpty)
+                    Text(
+                      details,
+                      style: const TextStyle(
+                        color: AppColors.mutedInk,
+                        fontSize: 13,
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-              if (who != null)
-                Tooltip(
-                  message: '$whoLabel $who',
-                  child: Semantics(
-                    label: '$whoLabel $who',
-                    child: ExcludeSemantics(
-                      child: CircleAvatar(
-                        radius: 14,
-                        backgroundColor: tint.ground,
-                        foregroundColor: tint.ink,
-                        child: Text(
-                          _initials(who),
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                          ),
+            ),
+            if (who != null)
+              Tooltip(
+                message: '$whoLabel $who',
+                child: Semantics(
+                  label: '$whoLabel $who',
+                  child: ExcludeSemantics(
+                    child: CircleAvatar(
+                      radius: 14,
+                      backgroundColor: tint.ground,
+                      foregroundColor: tint.ink,
+                      child: Text(
+                        _initials(who),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
                   ),
                 ),
-              if (onEdit != null)
-                IconButton(
-                  tooltip: 'Ubah ${item.text}',
-                  icon: const Icon(Icons.more_horiz_rounded),
-                  color: AppColors.mutedInk,
-                  onPressed: onEdit,
-                ),
-            ],
-          ),
+              ),
+            if (onEdit != null)
+              IconButton(
+                tooltip: 'Ubah ${item.text}',
+                icon: const Icon(Icons.more_horiz_rounded),
+                color: AppColors.mutedInk,
+                onPressed: onEdit,
+              ),
+          ],
         ),
       ),
-    );
-    final padded = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: row,
-    );
-    if (!fresh || MediaQuery.disableAnimationsOf(context)) return padded;
-    // A newly added item drops in so the eye follows it to its place.
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 380),
-      curve: Curves.easeOutBack,
-      builder: (context, value, child) => Opacity(
-        opacity: value.clamp(0, 1),
-        child: Transform.scale(scale: .92 + .08 * value, child: child),
-      ),
-      child: padded,
-    );
-  }
+    ),
+  );
 }
 
-/// A round check that pops when ticked.
+/// A round check; the tick fades in when an item is bought.
 class _Check extends StatelessWidget {
   const _Check({required this.checked, required this.tint});
   final bool checked;
@@ -1563,10 +1516,10 @@ class _Check extends StatelessWidget {
     dimension: 44,
     child: Center(
       child: AnimatedContainer(
-        duration: _motion(context, 220),
-        curve: Curves.easeOutBack,
-        width: checked ? 28 : 26,
-        height: checked ? 28 : 26,
+        duration: motion(context, 200),
+        curve: Curves.easeOutCubic,
+        width: 26,
+        height: 26,
         decoration: BoxDecoration(
           color: checked ? tint.accent : Colors.white,
           shape: BoxShape.circle,
@@ -1575,16 +1528,16 @@ class _Check extends StatelessWidget {
             width: 2,
           ),
         ),
-        child: AnimatedScale(
-          scale: checked ? 1 : 0,
-          duration: _motion(context, 220),
-          curve: Curves.easeOutBack,
+        child: AnimatedOpacity(
+          opacity: checked ? 1 : 0,
+          duration: motion(context, 200),
           child: const Icon(Icons.check_rounded, color: Colors.white, size: 18),
         ),
       ),
     ),
   );
 }
+
 
 /// "Telur 1 kg" becomes ("Telur", "1 kg"); "2 ikat bayam" becomes ("bayam", "2 ikat").
 (String, String?) splitQuantity(String input) {

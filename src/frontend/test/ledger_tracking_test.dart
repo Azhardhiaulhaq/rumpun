@@ -68,6 +68,9 @@ void main() {
     expect(find.text('Emas keluarga'), findsOneWidget);
     await tester.tap(find.text('Emas keluarga'));
     await tester.pumpAndSettle();
+    // Account detail sheet opens first; tap "Catat nilai" to open valuation sheet.
+    await tester.tap(find.text('Catat nilai'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), '1250,75');
     await tester.enterText(find.byType(TextFormField).at(1), '3,125');
     await tester.ensureVisible(find.text('Catat nilai').last);
@@ -75,7 +78,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.backend.lastValuationBody?['value_atomic'], 125075);
     expect(fake.backend.lastValuationBody?['quantity'], '3.125');
-    expect(find.text('XAU 1.250,75'), findsOneWidget);
+    expect(find.text('XAU 1.250,75'), findsWidgets);
   });
 
   testWidgets('history opens an auditable reversal', (tester) async {
@@ -94,11 +97,72 @@ void main() {
     await openLedger(tester);
     await tester.tap(find.text('Belanja pasar'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).last, 'Salah jumlah');
     await tester.ensureVisible(find.text('Batalkan transaksi'));
     await tester.tap(find.text('Batalkan transaksi'));
     await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Salah jumlah');
+    await tester.tap(find.text('Batalkan transaksi').last);
+    await tester.pumpAndSettle();
     expect(fake.backend.lastReversalBody?['reason'], 'Salah jumlah');
+  });
+
+  testWidgets('editing an account balance posts a correction', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const bank = '66666666-6666-6666-6666-6666666600aa';
+    const card = '66666666-6666-6666-6666-6666666600bb';
+    final fake = fakeAuth(
+      withStoredToken: true,
+      accountList: [
+        ledgerAccount(name: 'BCA', id: bank, kind: 'bank'),
+        ledgerAccount(name: 'Kartu', id: card, kind: 'credit_card'),
+      ],
+      accounts: [
+        {...account(name: 'BCA', balance: 500000, kind: 'bank'), 'account_id': bank},
+        {
+          ...account(name: 'Kartu', balance: -200000, kind: 'credit_card'),
+          'account_id': card,
+        },
+      ],
+    );
+    await tester.pumpWidget(RumpunApp(auth: fake.repository));
+    await tester.pumpAndSettle();
+    await openLedger(tester);
+
+    await tester.tap(find.text('BCA'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ubah saldo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saldo tercatat: Rp 500.000'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, '500000');
+    await tester.pump();
+    await tester.tap(find.text('Simpan saldo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saldonya sudah sama.'), findsOneWidget);
+    expect(fake.backend.lastCorrectionBody, isNull);
+
+    await tester.enterText(find.byType(TextFormField).first, '450000');
+    await tester.pump();
+    expect(
+      find.text('Rumpun mencatat koreksi keluar Rp 50.000 di riwayat.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Simpan saldo'));
+    await tester.pumpAndSettle();
+    expect(fake.backend.lastCorrectionBody?['balance_atomic'], 450000);
+
+    // A card balance is typed as the amount owed and stored as a debt.
+    await tester.tap(find.text('Kartu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ubah saldo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Utang tercatat: Rp 200.000'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, '350000');
+    await tester.tap(find.text('Simpan saldo'));
+    await tester.pumpAndSettle();
+    expect(fake.backend.lastCorrectionBody?['balance_atomic'], -350000);
   });
 
   testWidgets('opening balance is distinct from income', (tester) async {
@@ -116,28 +180,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Catat uang'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pengeluaran'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Masuk / keluar'));
+    await tester.tap(find.byTooltip('Jenis catatan lain'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Saldo awal').last);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), '250000');
     await tester.enterText(find.byType(TextFormField).at(1), 'Saldo pembuka');
-    final picker = find.byType(DropdownButtonFormField<String>).last;
-    await tester.ensureVisible(picker);
-    await tester.tap(picker);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Tabungan · IDR').last);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Tanggal: hari ini'));
-    await tester.tap(find.text('Tanggal: hari ini'));
-    await tester.pumpAndSettle();
-    expect(find.byType(DatePickerDialog), findsOneWidget);
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Simpan catatan'));
-    await tester.tap(find.text('Simpan catatan'));
+    await tester.ensureVisible(find.text('Simpan saldo awal'));
+    await tester.tap(find.text('Simpan saldo awal'));
     await tester.pumpAndSettle();
     expect(
       fake.backend.lastTransactionBody?['transaction_type'],
@@ -175,11 +225,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pindah dana'));
     await tester.pumpAndSettle();
-    expect(find.text('Jumlah diterima'), findsOneWidget);
+    expect(find.textContaining('Jumlah diterima'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField).at(0), '12,50');
     await tester.enterText(find.byType(TextFormField).at(1), '1800');
-    await tester.ensureVisible(find.text('Pindahkan'));
-    await tester.tap(find.text('Pindahkan'));
+    await tester.ensureVisible(find.text('Catat pindah dana'));
+    await tester.tap(find.text('Catat pindah dana'));
     await tester.pumpAndSettle();
     expect(fake.backend.lastTransferBody?['amount_atomic'], 1250);
     expect(fake.backend.lastTransferBody?['destination_amount_atomic'], 1800);

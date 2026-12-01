@@ -338,3 +338,64 @@ def _open_candidate_ids(db: Session, ids: list[str]) -> list[str]:
 
 def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def queue_bill_reminders(db: Session) -> int:
+    """Queue one calm reminder per due/upcoming unpaid recurring bill per month."""
+    import calendar
+    from datetime import date
+
+    from app.finance_extras_models import RecurringBill, RecurringBillPayment
+
+    bills = db.scalars(
+        select(RecurringBill).where(RecurringBill.is_active.is_(True))
+    ).all()
+    queued = 0
+    for bill in bills:
+        household = db.get(Household, bill.household_id)
+        if household is None:
+            continue
+        try:
+            zone: tzinfo = ZoneInfo(household.timezone)
+        except ZoneInfoNotFoundError:
+            zone = UTC
+        today = datetime.now(zone).date()
+        period = f"{today.year:04d}-{today.month:02d}"
+        last_day = calendar.monthrange(today.year, today.month)[1]
+        due_dt = date(today.year, today.month, min(bill.due_day, last_day))
+        days_left = (due_dt - today).days
+        if days_left > bill.remind_days_before:
+            continue
+        paid = db.scalar(
+            select(RecurringBillPayment.id).where(
+                RecurringBillPayment.bill_id == bill.id,
+                RecurringBillPayment.period_month == period,
+            )
+        )
+        if paid is not None:
+            continue
+        members = db.scalars(
+            select(Membership.user_id)
+            .join(User, User.id == Membership.user_id)
+            .where(Membership.household_id == bill.household_id, User.is_active.is_(True))
+        ).all()
+        if days_left < 0:
+            body = f"{bill.name} lewat jatuh tempo {abs(days_left)} hari."
+        elif days_left == 0:
+            body = f"{bill.name} jatuh tempo hari ini."
+        else:
+            body = f"{bill.name} jatuh tempo {days_left} hari lagi."
+        for user_id in members:
+            _queue(
+                db,
+                key=f"bill_due:{bill.id}:{period}:{user_id}",
+                user_id=user_id,
+                household_id=bill.household_id,
+                kind="bill_due",
+                title="Pengingat tagihan rutin",
+                body=body,
+                data={"kind": "bill_due", "bill_id": str(bill.id)},
+            )
+            queued += 1
+    db.commit()
+    return queued

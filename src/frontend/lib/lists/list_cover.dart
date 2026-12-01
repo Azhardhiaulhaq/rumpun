@@ -314,7 +314,8 @@ class _GlyphPainter extends CustomPainter {
   bool shouldRepaint(_GlyphPainter old) => old.icon != icon || old.tint != tint;
 }
 
-/// The circular "x of y bought" ring on list cards.
+/// The circular "x of y bought" ring beside a list's name. The track uses the
+/// list's soft ground so it still reads on a white page.
 class ProgressRing extends StatelessWidget {
   const ProgressRing({
     super.key,
@@ -382,7 +383,7 @@ class _RingPainter extends CustomPainter {
       2 * math.pi,
       false,
       Paint()
-        ..color = Colors.white
+        ..color = tint.ground
         ..style = PaintingStyle.stroke
         ..strokeWidth = 5,
     );

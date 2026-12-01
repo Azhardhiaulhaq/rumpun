@@ -17,9 +17,11 @@ from app.config import get_settings
 from app.errors import ApiError
 from app.routers import (
     auth,
+    bills,
     candidates,
     categories,
     dashboard,
+    debts,
     gmail,
     household,
     inbox,
@@ -27,6 +29,8 @@ from app.routers import (
     location,
     notifications,
     onboarding,
+    pantry,
+    receipts,
     transactions,
 )
 
@@ -142,6 +146,9 @@ app.include_router(onboarding.router, prefix="/api/v1")
 app.include_router(household.router, prefix="/api/v1")
 app.include_router(categories.router, prefix="/api/v1")
 app.include_router(dashboard.router, prefix="/api/v1")
+app.include_router(debts.router, prefix="/api/v1")
+app.include_router(bills.router, prefix="/api/v1")
+app.include_router(receipts.router, prefix="/api/v1")
 app.include_router(candidates.router, prefix="/api/v1")
 app.include_router(transactions.router, prefix="/api/v1")
 app.include_router(inbox.router, prefix="/api/v1")
@@ -149,3 +156,4 @@ app.include_router(gmail.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(location.router, prefix="/api/v1")
 app.include_router(lists.router, prefix="/api/v1")
+app.include_router(pantry.router, prefix="/api/v1")

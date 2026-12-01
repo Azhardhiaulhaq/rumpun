@@ -208,6 +208,7 @@ class ListsRepository {
         as Map<String, dynamic>,
   );
 
+
   Future<bool> notifyOnAdd() async =>
       ((await auth.listsRequest('GET', '/preferences'))
               as Map<String, dynamic>)['items_added']

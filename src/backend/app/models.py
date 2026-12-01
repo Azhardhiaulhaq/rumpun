@@ -356,6 +356,7 @@ class FinancialAccount(Base):
     unit: Mapped[str | None] = mapped_column(String(40))
     visibility: Mapped[str] = mapped_column(String(16), default="household", nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    owner_label: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

@@ -30,6 +30,8 @@ services:
       RUMPUN_RATE_LIMIT_ATTEMPTS: ${RUMPUN_RATE_LIMIT_ATTEMPTS:-10}
       RUMPUN_INBOUND_EMAIL_DOMAIN: ${RUMPUN_INBOUND_EMAIL_DOMAIN:-invalid.example}
       RUMPUN_INBOUND_WEBHOOK_SECRET: ${RUMPUN_INBOUND_WEBHOOK_SECRET:-}
+      RUMPUN_RECIPE_API_URL: ${RUMPUN_RECIPE_API_URL:-}
+      RUMPUN_RECIPE_API_KEY: ${RUMPUN_RECIPE_API_KEY:-}
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --no-access-log"
     ports:
       # Overridable because another local service may already hold 8000.
