@@ -1,0 +1,205 @@
+"""Parse Indonesian receipts and m-banking screenshots with an OpenAI-compatible vision endpoint."""
+
+import json
+import uuid
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Any, Literal
+
+import requests
+import structlog
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from app.config import Settings
+from app.errors import ApiError
+from app.models import Category, FinancialAccount
+
+logger = structlog.get_logger()
+
+SYSTEM_PROMPT = """Kamu membantu keluarga Indonesia mencatat transaksi keuangan dari foto struk,
+bukti QRIS, atau screenshot transfer m-banking (BCA, Jago, Mandiri, GoPay, OVO, Dana, ShopeePay).
+
+Aturan:
+- Baca nominal total akhir dalam rupiah (bilangan bulat tanpa titik/koma, mis. 45000).
+  Jika mata uang bukan IDR, isi currency sesuai kode 3 huruf (mis. USD, SGD).
+- Tentukan "transaction_type": "expense" (belanja/bayar/keluar), "income" (masuk/gaji),
+  atau "transfer" (pindah antar rekening sendiri / top up dompet sendiri).
+- Isi "description" singkat dan jelas dalam Bahasa Indonesia
+  (mis. "Indomaret", "Kopi Kenangan", "Transfer ke Mas Faishal", "Listrik PLN").
+- Jika tanggal terlihat di struk/bukti, isi "occurred_at" format ISO-8601
+  (mis. "2026-12-01T14:30:00+07:00"). Jika tidak terlihat, isi null.
+- Jika cocok dengan kategori yang diberikan, isi "category_id" dengan id persis;
+  jika ragu isi null.
+- Jika bank/dompet sumber terlihat dan cocok dengan akun yang diberikan,
+  isi "account_id" dengan id persis; jika ragu isi null.
+- "confidence": "high", "medium", atau "low".
+- Balas HANYA dengan satu objek JSON valid tanpa teks lain:
+{"amount_atomic": int|null, "currency": "IDR", "description": str|null,
+ "occurred_at": str|null, "transaction_type": "expense"|"income"|"transfer",
+ "category_id": str|null, "account_id": str|null,
+ "confidence": "high"|"medium"|"low", "notes": str|null}"""
+
+
+class ParsedReceiptPayload(BaseModel):
+    amount_atomic: int | None = None
+    currency: str = "IDR"
+    description: str | None = Field(default=None, max_length=240)
+    occurred_at: datetime | None = None
+    transaction_type: Literal["expense", "income", "transfer"] = "expense"
+    category_id: str | None = None
+    account_id: str | None = None
+    confidence: Literal["high", "medium", "low"] = "medium"
+    notes: str | None = Field(default=None, max_length=240)
+
+    @field_validator("amount_atomic", mode="before")
+    @classmethod
+    def positive_or_none(cls, value: Any) -> int | None:
+        if value is None:
+            return None
+        try:
+            parsed = int(round(float(value)))
+        except (TypeError, ValueError):
+            return None
+        return parsed if parsed > 0 else None
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def clean_currency(cls, value: Any) -> str:
+        text = str(value).strip().upper() if value else "IDR"
+        return text[:12] if len(text) >= 3 else "IDR"
+
+    @field_validator("transaction_type", mode="before")
+    @classmethod
+    def clean_type(cls, value: Any) -> str:
+        text = str(value).strip().lower() if value else "expense"
+        return text if text in {"expense", "income", "transfer"} else "expense"
+
+    @field_validator("confidence", mode="before")
+    @classmethod
+    def clean_confidence(cls, value: Any) -> str:
+        text = str(value).strip().lower() if value else "medium"
+        return text if text in {"high", "medium", "low"} else "medium"
+
+    @field_validator("occurred_at", mode="before")
+    @classmethod
+    def parse_dt(cls, value: Any) -> datetime | None:
+        if not value:
+            return None
+        if isinstance(value, datetime):
+            return value
+        try:
+            return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+
+
+def _post(url: str, headers: dict[str, str], body: dict[str, Any], timeout: float) -> Any:
+    """Isolated HTTP call so unit tests can mock the vision provider."""
+    response = requests.post(url, headers=headers, json=body, timeout=timeout)
+    response.raise_for_status()
+    return response.json()
+
+
+def _extract_json(text: str) -> dict[str, Any]:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[-1]
+        if cleaned.endswith("```"):
+            cleaned = cleaned.rsplit("```", 1)[0]
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        raise ValueError("No JSON object in vision response")
+    result = json.loads(cleaned[start : end + 1])
+    if not isinstance(result, dict):
+        raise ValueError("Vision response must be a JSON object")
+    return result
+
+
+def parse_receipt_image(
+    *,
+    image_base64: str,
+    mime_type: str,
+    hint: str | None,
+    categories: Sequence[Category],
+    accounts: Sequence[FinancialAccount],
+    settings: Settings,
+) -> ParsedReceiptPayload:
+    if not settings.recipe_api_url or not settings.recipe_api_key:
+        raise ApiError(
+            503,
+            "receipt_parser_unavailable",
+            "Pemindai struk belum dikonfigurasi di server.",
+        )
+
+    cat_lines = [{"id": str(c.id), "name": c.name, "type": c.category_type} for c in categories]
+    acct_lines = [
+        {"id": str(a.id), "name": a.name, "kind": a.kind.value, "currency": a.currency}
+        for a in accounts
+        if a.status == "active"
+    ]
+    user_context = {
+        "accounts": acct_lines,
+        "categories": cat_lines,
+        **({"hint": hint.strip()} if hint and hint.strip() else {}),
+    }
+
+    data_url = f"data:{mime_type};base64,{image_base64.strip()}"
+    url = f"{settings.recipe_api_url.rstrip('/')}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {settings.recipe_api_key}",
+        "Content-Type": "application/json",
+    }
+    body = {
+        "model": settings.recipe_model,
+        "temperature": 0.1,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": (
+                            "Baca gambar struk/bukti transaksi berikut. "
+                            f"Daftar akun dan kategori rumah tangga: {json.dumps(user_context)}"
+                        ),
+                    },
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                ],
+            },
+        ],
+    }
+
+    try:
+        raw = _post(url, headers, body, timeout=min(settings.recipe_timeout_seconds, 45.0))
+        content = raw["choices"][0]["message"]["content"]
+        if isinstance(content, list):
+            content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+        parsed = ParsedReceiptPayload.model_validate(_extract_json(str(content)))
+    except ApiError:
+        raise
+    except (requests.RequestException, KeyError, IndexError, ValueError, ValidationError) as exc:
+        logger.warning("receipt_parse_failed", exception_type=type(exc).__name__)
+        raise ApiError(
+            502,
+            "receipt_parse_failed",
+            "Gagal membaca struk. Coba foto ulang yang lebih jelas atau isi manual.",
+        ) from exc
+
+    valid_cat_ids = {str(c.id) for c in categories}
+    valid_acct_ids = {str(a.id) for a in accounts if a.status == "active"}
+    if parsed.category_id not in valid_cat_ids:
+        parsed.category_id = None
+    if parsed.account_id not in valid_acct_ids:
+        parsed.account_id = None
+    return parsed
+
+
+def safe_uuid(value: str | None) -> uuid.UUID | None:
+    if not value:
+        return None
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None

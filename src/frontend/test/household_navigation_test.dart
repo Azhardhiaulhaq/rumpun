@@ -75,27 +75,28 @@ void main() {
     expect(find.textContaining('Halo,'), findsNothing);
     await tester.tap(find.text('Riwayat'));
     await tester.pumpAndSettle();
-    expect(find.text('Riwayat transaksi'), findsOneWidget);
+    expect(find.text('Semua akun'), findsOneWidget);
     expect(find.text('Tambah akun atau aset'), findsNothing);
     await tester.tap(find.text('Tinjau'));
     await tester.pumpAndSettle();
-    expect(find.text('Tidak ada yang menunggu'), findsOneWidget);
+    expect(find.text('Semua sudah beres'), findsOneWidget);
     await tester.ensureVisible(find.text('Akun & aset'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Akun & aset'));
     await tester.pumpAndSettle();
     expect(find.text('Tambah akun atau aset'), findsOneWidget);
-    expect(find.text('Riwayat transaksi'), findsNothing);
+    expect(find.text('Semua akun'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-    'attention opens review without posting and recording offers three choices',
+    'attention opens review without posting and recording offers three modes',
     (tester) async {
       await tester.pumpWidget(
         RumpunApp(
           auth: fakeRepository(
             withStoredToken: true,
+            accountList: [ledgerAccount(name: 'BCA')],
             candidates: [candidateJson(description: 'Belanja', amount: 1000)],
           ),
         ),
@@ -111,9 +112,9 @@ void main() {
       await tester.scrollUntilVisible(find.text('Catat uang'), 200);
       await tester.tap(find.text('Catat uang'));
       await tester.pumpAndSettle();
-      expect(find.text('Pengeluaran'), findsOneWidget);
-      expect(find.text('Pemasukan'), findsOneWidget);
-      expect(find.text('Transfer antar akun'), findsOneWidget);
+      expect(find.text('Keluar'), findsOneWidget);
+      expect(find.text('Masuk'), findsOneWidget);
+      expect(find.text('Pindah'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

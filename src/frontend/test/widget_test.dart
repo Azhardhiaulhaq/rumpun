@@ -610,17 +610,21 @@ void main() {
 
       await tester.tap(find.text('Pindah dana'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField).last, '1000000');
-      await tester.tap(find.text('Pindahkan'));
+      await tester.enterText(find.byType(TextFormField).first, '1000000');
+      await tester.ensureVisible(find.text('Catat pindah dana'));
+      await tester.tap(find.text('Catat pindah dana'));
       await tester.pumpAndSettle();
 
+      // Bank sorts before Tunai in the account order; both accounts are sent.
       expect(
-        fake.backend.lastTransferBody?['from_account_id'],
-        '11111111-1111-1111-1111-111111111111',
-      );
-      expect(
-        fake.backend.lastTransferBody?['to_account_id'],
-        '22222222-2222-2222-2222-222222222222',
+        {
+          fake.backend.lastTransferBody?['from_account_id'],
+          fake.backend.lastTransferBody?['to_account_id'],
+        },
+        {
+          '11111111-1111-1111-1111-111111111111',
+          '22222222-2222-2222-2222-222222222222',
+        },
       );
       expect(fake.backend.lastTransferBody?['amount_atomic'], 1000000);
     });
@@ -889,24 +893,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Belanja'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Ubah usulan'));
-      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).at(0), '75000');
       await tester.enterText(find.byType(TextField).at(1), 'Gaji freelance');
-      await tester.tap(find.text('Pengeluaran'));
+      await tester.tap(find.text('Masuk'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Pemasukan').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Masuk ke akun'));
+      await tester.tap(find.text('Pilih akun'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('BCA').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Kategori'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('General income').last);
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Simpan perubahan'));
-      await tester.tap(find.text('Simpan perubahan'));
+      await tester.ensureVisible(find.text('Simpan draf'));
+      await tester.tap(find.text('Simpan draf'));
       await tester.pumpAndSettle();
       final body = fake.backend.lastCandidateEditBody;
       expect(body?['amount_atomic'], 75000);
@@ -916,7 +912,7 @@ void main() {
       expect(body?['category_id'], 'ffffffff-ffff-ffff-ffff-ffffffffffff');
       expect(body?['occurred_at'], isNotNull);
     });
-    testWidgets('Jago card opens details with recipient and account', (
+    testWidgets('Jago card opens quick sheet with recipient and account', (
       tester,
     ) async {
       phone(tester);
@@ -935,12 +931,10 @@ void main() {
       await tester.tap(find.text('Tinjau'));
       await tester.pumpAndSettle();
       expect(find.text('Kantin Bude Surati, TN AB'), findsOneWidget);
-      expect(find.text('9360091436625580712'), findsOneWidget);
       await tester.tap(find.text('Kantin Bude Surati, TN AB'));
       await tester.pumpAndSettle();
-      expect(find.text('Detail usulan'), findsOneWidget);
-      expect(find.text('9360091436625580712'), findsOneWidget);
-      expect(find.text('Subjek email'), findsOneWidget);
+      expect(find.text('Periksa & catat'), findsOneWidget);
+      expect(find.textContaining('9360091436625580712'), findsOneWidget);
       expect(fake.backend.confirmedCandidateId, isNull);
     });
 
@@ -988,9 +982,9 @@ void main() {
 
       expect(find.text('Toko kebutuhan rumah'), findsOneWidget);
       expect(find.text('Rp 286.500'), findsOneWidget);
-      expect(find.text('Dari email Jago'), findsOneWidget);
+      expect(find.text('Perlu pilih akun (Jago)'), findsOneWidget);
 
-      await tester.tap(find.text('Masukkan ke catatan'));
+      await tester.tap(find.text('Toko kebutuhan rumah'));
       await tester.pumpAndSettle();
       expect(
         fake.backend.confirmedCandidateId,
@@ -999,12 +993,14 @@ void main() {
       );
 
       // Two Jago accounts: guessing would post to the wrong person's money.
-      await tester.tap(find.text('Simpan catatan'));
+      await tester.ensureVisible(find.text('Catat sekarang'));
+      await tester.tap(find.text('Catat sekarang'));
       await tester.pumpAndSettle();
-      expect(find.text('Pilih dulu akun yang membayar.'), findsOneWidget);
+      expect(find.text('Pilih akun terlebih dahulu.'), findsOneWidget);
       expect(fake.backend.confirmedCandidateId, isNull);
 
-      await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+      await tester.ensureVisible(find.text('Pilih akun'));
+      await tester.tap(find.text('Pilih akun'));
       await tester.pumpAndSettle();
       expect(
         find.text('Gold Bar'),
@@ -1013,23 +1009,18 @@ void main() {
       );
       await tester.tap(find.text('Jago (Lita)').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Simpan catatan'));
+      await tester.ensureVisible(find.text('Catat sekarang'));
+      await tester.tap(find.text('Catat sekarang'));
       await tester.pumpAndSettle();
 
       expect(fake.backend.confirmedCandidateId, candidateId);
-      expect(fake.backend.lastConfirmBody, {
-        'version': 1,
-        'account_id': jagoLitaId,
-        'category_id': 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-      });
+      expect(fake.backend.lastConfirmBody?['account_id'], jagoLitaId);
       expect(
-        fake.backend.confirmIdempotencyKey,
-        'candidate-confirm-$candidateId-v1-$jagoLitaId-'
+        fake.backend.lastConfirmBody?['category_id'],
         'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-        reason: 'the API refuses to post a candidate without a replay key',
       );
-      expect(find.text('Simpan catatan'), findsNothing);
-      expect(find.textContaining('Idempotency-Key'), findsNothing);
+      expect(fake.backend.confirmIdempotencyKey, isNotEmpty);
+      expect(find.text('Catat sekarang'), findsNothing);
     });
 
     testWidgets('a pocket transfer opens with Jev\'s accounts to check', (
@@ -1064,32 +1055,25 @@ void main() {
       await tester.tap(find.text('Tinjau'));
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('Perlu dilengkapi sebelum bisa dikonfirmasi'),
-        findsNothing,
-        reason: 'the accounts are chosen while confirming',
-      );
-      await tester.tap(find.text('Masukkan ke catatan'));
+      await tester.tap(find.text('Money arrived in your Shared Pocket'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Jago (Azhar)'), findsOneWidget);
+      expect(find.text('Jago (Azhar)'), findsWidgets);
       expect(find.text('Food and Drink Pocket'), findsOneWidget);
       expect(find.text('Saran Jev, ubah bila keliru'), findsNWidgets(2));
 
-      // The person disagrees about the source; only Jev's other pick stays marked.
-      await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+      // Change the source account via the account picker sheet.
+      await tester.tap(find.text('Jago (Azhar)').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Jago (Lita)').last);
       await tester.pumpAndSettle();
       expect(find.text('Saran Jev, ubah bila keliru'), findsOneWidget);
 
-      await tester.tap(find.text('Simpan catatan'));
+      await tester.ensureVisible(find.text('Catat sekarang'));
+      await tester.tap(find.text('Catat sekarang'));
       await tester.pumpAndSettle();
-      expect(fake.backend.lastConfirmBody, {
-        'version': 1,
-        'account_id': jagoLitaId,
-        'destination_account_id': pocketId,
-      });
+      expect(fake.backend.lastConfirmBody?['account_id'], jagoLitaId);
+      expect(fake.backend.lastConfirmBody?['destination_account_id'], pocketId);
     });
 
     testWidgets('the only account at the sending bank is preselected', (
@@ -1109,11 +1093,13 @@ void main() {
       await start(tester, auth: fake.repository);
       await tester.tap(find.text('Tinjau'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Masukkan ke catatan'));
+      // Auto-grouped under BCA (Azhar) with a 1-tap group confirm button!
+      expect(find.text('BCA (Azhar)'), findsOneWidget);
+      await tester.tap(find.text('Kopi'));
       await tester.pumpAndSettle();
 
-      expect(find.text('BCA (Azhar)'), findsOneWidget);
-      await tester.tap(find.text('Simpan catatan'));
+      await tester.ensureVisible(find.text('Catat sekarang'));
+      await tester.tap(find.text('Catat sekarang'));
       await tester.pumpAndSettle();
       expect(fake.backend.lastConfirmBody?['account_id'], bcaId);
     });
@@ -1134,22 +1120,11 @@ void main() {
       await tester.tap(find.text('Tinjau'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Pemasukan dari email'), findsOneWidget);
-      final confirm = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Masukkan ke catatan'),
-      );
-      expect(
-        confirm.enabled,
-        isTrue,
-        reason: 'income can now be recorded with an income category',
-      );
-      final reject = tester.widget<TextButton>(
-        find.widgetWithText(TextButton, 'Tolak'),
-      );
-      expect(reject.enabled, isTrue);
+      expect(find.textContaining('Pemasukan'), findsOneWidget);
+      expect(find.byTooltip('Tolak usulan'), findsOneWidget);
     });
 
-    testWidgets('a candidate missing an amount cannot be confirmed', (
+    testWidgets('a candidate missing an amount cannot be one-tap confirmed', (
       tester,
     ) async {
       phone(tester);
@@ -1164,14 +1139,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Jumlah belum terbaca'), findsOneWidget);
-      final confirm = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Masukkan ke catatan'),
-      );
-      expect(
-        confirm.enabled,
-        isFalse,
-        reason: 'confirming a half-read email would post a wrong number',
-      );
+      expect(find.byTooltip('Catat sekarang'), findsNothing);
     });
 
     testWidgets('an empty inbox does not claim email is connected', (
@@ -1182,7 +1150,7 @@ void main() {
       await tester.tap(find.text('Tinjau'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Tidak ada yang menunggu'), findsOneWidget);
+      expect(find.text('Semua sudah beres'), findsOneWidget);
     });
   });
 

@@ -572,6 +572,8 @@ class Candidate {
     this.categoryId,
     this.destinationAccountId,
     this.suggestedFields = const {},
+    this.suggestedDebtId,
+    this.learnedRule = false,
   });
 
   factory Candidate.fromJson(Map<String, dynamic> json) {
@@ -604,6 +606,8 @@ class Candidate {
         for (final field in json['suggested_fields'] as List<dynamic>? ?? [])
           field as String,
       },
+      suggestedDebtId: json['suggested_debt_id'] as String?,
+      learnedRule: json['learned_rule'] as bool? ?? false,
     );
   }
 
@@ -638,6 +642,8 @@ class Candidate {
   /// Proposed fields Jev filled in, such as "account_id", which the app marks
   /// as suggestions to check. A field a person changed is no longer listed.
   final Set<String> suggestedFields;
+  final String? suggestedDebtId;
+  final bool learnedRule;
 
   bool isSuggested(String field) => suggestedFields.contains(field);
 
@@ -700,6 +706,10 @@ class LedgerAccount {
     this.minorUnit = 2,
     this.unit,
     this.visibility = 'household',
+    this.status = 'active',
+    this.transactionCount = 0,
+    this.isPinned = false,
+    this.ownerLabel,
   });
 
   factory LedgerAccount.fromJson(Map<String, dynamic> json) => LedgerAccount(
@@ -712,6 +722,10 @@ class LedgerAccount {
         defaultMinorUnit(json['currency'] as String),
     unit: json['unit'] as String?,
     visibility: json['visibility'] as String? ?? 'household',
+    status: json['status'] as String? ?? 'active',
+    transactionCount: json['transaction_count'] as int? ?? 0,
+    isPinned: json['is_pinned'] as bool? ?? false,
+    ownerLabel: json['owner_label'] as String?,
   );
 
   final String id;
@@ -721,6 +735,12 @@ class LedgerAccount {
   final int minorUnit;
   final String? unit;
   final String visibility;
+  final String status;
+  final int transactionCount;
+  final bool isPinned;
+  final String? ownerLabel;
+
+  bool get isArchived => status == 'archived';
 }
 
 class SpendingCategory {
@@ -730,6 +750,7 @@ class SpendingCategory {
     required this.type,
     this.budgetAtomic,
     this.spentAtomic = 0,
+    this.transactionCount = 0,
   });
   factory SpendingCategory.fromJson(Map<String, dynamic> json) =>
       SpendingCategory(
@@ -738,12 +759,14 @@ class SpendingCategory {
         type: json['category_type'] as String,
         budgetAtomic: json['budget_atomic'] as int?,
         spentAtomic: json['spent_atomic'] as int? ?? 0,
+        transactionCount: json['transaction_count'] as int? ?? 0,
       );
   final String id;
   final String name;
   final String type;
   final int? budgetAtomic;
   final int spentAtomic;
+  final int transactionCount;
 }
 
 class MonthlySpending {
@@ -778,10 +801,13 @@ class LedgerEntry {
     required this.amount,
     required this.direction,
     this.accountId,
+    this.accountName,
     this.destinationAccountId,
+    this.destinationAccountName,
     this.destinationAmount,
     this.reversesTransactionId,
     this.categoryId,
+    this.categoryName,
   });
 
   factory LedgerEntry.fromJson(Map<String, dynamic> json) => LedgerEntry(
@@ -798,7 +824,9 @@ class LedgerEntry {
     ),
     direction: json['direction'] as String? ?? 'in',
     accountId: json['account_id'] as String?,
+    accountName: json['account_name'] as String?,
     destinationAccountId: json['destination_account_id'] as String?,
+    destinationAccountName: json['destination_account_name'] as String?,
     destinationAmount: json['destination_amount_atomic'] == null
         ? null
         : Money(
@@ -810,6 +838,7 @@ class LedgerEntry {
           ),
     reversesTransactionId: json['reverses_transaction_id'] as String?,
     categoryId: json['category_id'] as String?,
+    categoryName: json['category_name'] as String?,
   );
 
   final String id;
@@ -819,14 +848,57 @@ class LedgerEntry {
   final Money amount;
   final String direction;
   final String? accountId;
+  final String? accountName;
   final String? destinationAccountId;
+  final String? destinationAccountName;
   final Money? destinationAmount;
   final String? reversesTransactionId;
   final String? categoryId;
+  final String? categoryName;
+}
+
+class LedgerSummary {
+  const LedgerSummary({
+    required this.incomeByCurrency,
+    required this.expenseByCurrency,
+    required this.netByCurrency,
+    required this.totalCount,
+  });
+
+  factory LedgerSummary.fromJson(Map<String, dynamic> json) => LedgerSummary(
+    incomeByCurrency: {
+      for (final e
+          in (json['income_by_currency'] as Map<String, dynamic>? ?? const {})
+              .entries)
+        e.key: e.value as int,
+    },
+    expenseByCurrency: {
+      for (final e
+          in (json['expense_by_currency'] as Map<String, dynamic>? ?? const {})
+              .entries)
+        e.key: e.value as int,
+    },
+    netByCurrency: {
+      for (final e
+          in (json['net_by_currency'] as Map<String, dynamic>? ?? const {})
+              .entries)
+        e.key: e.value as int,
+    },
+    totalCount: json['total_count'] as int? ?? 0,
+  );
+
+  final Map<String, int> incomeByCurrency;
+  final Map<String, int> expenseByCurrency;
+  final Map<String, int> netByCurrency;
+  final int totalCount;
 }
 
 class LedgerHistory {
-  const LedgerHistory({required this.items, required this.nextCursor});
+  const LedgerHistory({
+    required this.items,
+    required this.nextCursor,
+    this.summary,
+  });
 
   factory LedgerHistory.fromJson(Map<String, dynamic> json) => LedgerHistory(
     items: [
@@ -834,10 +906,14 @@ class LedgerHistory {
         LedgerEntry.fromJson(item as Map<String, dynamic>),
     ],
     nextCursor: json['next_cursor'] as String?,
+    summary: json['summary'] == null
+        ? null
+        : LedgerSummary.fromJson(json['summary'] as Map<String, dynamic>),
   );
 
   final List<LedgerEntry> items;
   final String? nextCursor;
+  final LedgerSummary? summary;
 }
 
 class AssetValuation {
@@ -992,4 +1068,471 @@ class Trends {
   /// True once two finished periods exist, which is the point at which a
   /// direction can honestly be drawn.
   bool get canCompare => finished.length >= 2;
+}
+
+class AccountDeleteResult {
+  const AccountDeleteResult({required this.accountId, required this.action});
+
+  factory AccountDeleteResult.fromJson(Map<String, dynamic> json) =>
+      AccountDeleteResult(
+        accountId: json['account_id'] as String,
+        action: json['action'] as String,
+      );
+
+  final String accountId;
+  final String action;
+}
+
+class CategoryDeleteResult {
+  const CategoryDeleteResult({
+    required this.categoryId,
+    this.reassignedTo,
+    this.reassignedCount = 0,
+  });
+
+  factory CategoryDeleteResult.fromJson(Map<String, dynamic> json) =>
+      CategoryDeleteResult(
+        categoryId: json['category_id'] as String,
+        reassignedTo: json['reassigned_to'] as String?,
+        reassignedCount: json['reassigned_count'] as int? ?? 0,
+      );
+
+  final String categoryId;
+  final String? reassignedTo;
+  final int reassignedCount;
+}
+
+class CandidateBulkFailure {
+  const CandidateBulkFailure({
+    required this.candidateId,
+    required this.code,
+    required this.message,
+  });
+
+  factory CandidateBulkFailure.fromJson(Map<String, dynamic> json) =>
+      CandidateBulkFailure(
+        candidateId: json['candidate_id'] as String,
+        code: json['code'] as String,
+        message: json['message'] as String,
+      );
+
+  final String candidateId;
+  final String code;
+  final String message;
+}
+
+class CandidateBulkResult {
+  const CandidateBulkResult({
+    required this.succeededCount,
+    required this.failed,
+  });
+
+  final int succeededCount;
+  final List<CandidateBulkFailure> failed;
+}
+
+class DebtPaymentItem {
+  const DebtPaymentItem({
+    required this.id,
+    required this.debtId,
+    required this.amount,
+    required this.occurredAt,
+    this.note,
+    this.ledgerTransactionId,
+    this.accountName,
+  });
+
+  factory DebtPaymentItem.fromJson(Map<String, dynamic> json) =>
+      DebtPaymentItem(
+        id: json['id'] as String,
+        debtId: json['debt_id'] as String,
+        amount: Money(
+          atomic: json['amount_atomic'] as int,
+          currency: json['currency'] as String,
+          minorUnit:
+              json['minor_unit'] as int? ??
+              defaultMinorUnit(json['currency'] as String),
+        ),
+        occurredAt: DateTime.parse(json['occurred_at'] as String).toLocal(),
+        note: json['note'] as String?,
+        ledgerTransactionId: json['ledger_transaction_id'] as String?,
+        accountName: json['account_name'] as String?,
+      );
+
+  final String id;
+  final String debtId;
+  final Money amount;
+  final DateTime occurredAt;
+  final String? note;
+  final String? ledgerTransactionId;
+  final String? accountName;
+}
+
+class DebtItem {
+  const DebtItem({
+    required this.id,
+    required this.name,
+    required this.counterparty,
+    required this.direction,
+    required this.principal,
+    required this.paid,
+    required this.remaining,
+    required this.startedAt,
+    required this.status,
+    this.dueAt,
+    this.note,
+    this.originTransactionId,
+    this.paymentCount = 0,
+    this.payments = const [],
+  });
+
+  factory DebtItem.fromJson(Map<String, dynamic> json) {
+    final currency = json['currency'] as String;
+    final minorUnit = json['minor_unit'] as int? ?? defaultMinorUnit(currency);
+    return DebtItem(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      counterparty: json['counterparty'] as String,
+      direction: json['direction'] as String,
+      principal: Money(
+        atomic: json['principal_atomic'] as int,
+        currency: currency,
+        minorUnit: minorUnit,
+      ),
+      paid: Money(
+        atomic: json['paid_atomic'] as int,
+        currency: currency,
+        minorUnit: minorUnit,
+      ),
+      remaining: Money(
+        atomic: json['remaining_atomic'] as int,
+        currency: currency,
+        minorUnit: minorUnit,
+      ),
+      startedAt: DateTime.parse(json['started_at'] as String).toLocal(),
+      dueAt: json['due_at'] == null
+          ? null
+          : DateTime.parse(json['due_at'] as String).toLocal(),
+      note: json['note'] as String?,
+      status: json['status'] as String,
+      originTransactionId: json['origin_transaction_id'] as String?,
+      paymentCount: json['payment_count'] as int? ?? 0,
+      payments: [
+        for (final p in json['payments'] as List<dynamic>? ?? const [])
+          DebtPaymentItem.fromJson(p as Map<String, dynamic>),
+      ],
+    );
+  }
+
+  final String id;
+  final String name;
+  final String counterparty;
+  final String direction;
+  final Money principal;
+  final Money paid;
+  final Money remaining;
+  final DateTime startedAt;
+  final DateTime? dueAt;
+  final String? note;
+  final String status;
+  final String? originTransactionId;
+  final int paymentCount;
+  final List<DebtPaymentItem> payments;
+
+  bool get isPayable => direction == 'payable';
+  bool get isSettled => status == 'settled';
+  double get progress => principal.atomic <= 0
+      ? 1.0
+      : (paid.atomic / principal.atomic).clamp(0.0, 1.0);
+}
+
+class DebtList {
+  const DebtList({
+    required this.items,
+    required this.payableByCurrency,
+    required this.receivableByCurrency,
+  });
+
+  factory DebtList.fromJson(Map<String, dynamic> json) => DebtList(
+    items: [
+      for (final row in json['items'] as List<dynamic>)
+        DebtItem.fromJson(row as Map<String, dynamic>),
+    ],
+    payableByCurrency: {
+      for (final e
+          in (json['payable_by_currency'] as Map<String, dynamic>).entries)
+        e.key: e.value as int,
+    },
+    receivableByCurrency: {
+      for (final e
+          in (json['receivable_by_currency'] as Map<String, dynamic>).entries)
+        e.key: e.value as int,
+    },
+  );
+
+  final List<DebtItem> items;
+  final Map<String, int> payableByCurrency;
+  final Map<String, int> receivableByCurrency;
+
+  List<DebtItem> get activeItems =>
+      items.where((d) => !d.isSettled).toList();
+}
+
+class CandidateRuleItem {
+  const CandidateRuleItem({
+    required this.id,
+    required this.matchField,
+    required this.matchValue,
+    required this.displayLabel,
+    this.transactionType,
+    this.accountId,
+    this.accountName,
+    this.categoryId,
+    this.categoryName,
+    this.debtId,
+    this.debtName,
+    required this.hitCount,
+    required this.updatedAt,
+  });
+
+  factory CandidateRuleItem.fromJson(Map<String, dynamic> json) =>
+      CandidateRuleItem(
+        id: json['id'] as String,
+        matchField: json['match_field'] as String,
+        matchValue: json['match_value'] as String,
+        displayLabel: json['display_label'] as String,
+        transactionType: json['transaction_type'] as String?,
+        accountId: json['account_id'] as String?,
+        accountName: json['account_name'] as String?,
+        categoryId: json['category_id'] as String?,
+        categoryName: json['category_name'] as String?,
+        debtId: json['debt_id'] as String?,
+        debtName: json['debt_name'] as String?,
+        hitCount: json['hit_count'] as int? ?? 1,
+        updatedAt: DateTime.parse(json['updated_at'] as String).toLocal(),
+      );
+
+  final String id;
+  final String matchField;
+  final String matchValue;
+  final String displayLabel;
+  final String? transactionType;
+  final String? accountId;
+  final String? accountName;
+  final String? categoryId;
+  final String? categoryName;
+  final String? debtId;
+  final String? debtName;
+  final int hitCount;
+  final DateTime updatedAt;
+}
+
+class MonthlyCashflow {
+  const MonthlyCashflow({
+    required this.month,
+    required this.currency,
+    required this.minorUnit,
+    required this.incomeAtomic,
+    required this.expenseAtomic,
+    required this.netAtomic,
+    required this.debtPaidAtomic,
+    this.savingsRateBps,
+  });
+
+  factory MonthlyCashflow.fromJson(Map<String, dynamic> json) =>
+      MonthlyCashflow(
+        month: json['month'] as String,
+        currency: json['currency'] as String,
+        minorUnit: json['minor_unit'] as int? ?? 0,
+        incomeAtomic: json['income_atomic'] as int? ?? 0,
+        expenseAtomic: json['expense_atomic'] as int? ?? 0,
+        netAtomic: json['net_atomic'] as int? ?? 0,
+        debtPaidAtomic: json['debt_paid_atomic'] as int? ?? 0,
+        savingsRateBps: json['savings_rate_bps'] as int?,
+      );
+
+  final String month;
+  final String currency;
+  final int minorUnit;
+  final int incomeAtomic;
+  final int expenseAtomic;
+  final int netAtomic;
+  final int debtPaidAtomic;
+  final int? savingsRateBps;
+
+  Money get income =>
+      Money(atomic: incomeAtomic, currency: currency, minorUnit: minorUnit);
+  Money get expense =>
+      Money(atomic: expenseAtomic, currency: currency, minorUnit: minorUnit);
+  Money get net =>
+      Money(atomic: netAtomic, currency: currency, minorUnit: minorUnit);
+  Money get debtPaid =>
+      Money(atomic: debtPaidAtomic, currency: currency, minorUnit: minorUnit);
+}
+
+class RecurringBillItem {
+  const RecurringBillItem({
+    required this.id,
+    required this.name,
+    required this.amount,
+    required this.dueDay,
+    required this.dueDate,
+    required this.daysUntilDue,
+    required this.isOverdue,
+    required this.isPaid,
+    this.paidAt,
+    this.paidAmountAtomic,
+    required this.periodMonth,
+    this.categoryId,
+    this.categoryName,
+    this.accountId,
+    this.accountName,
+    this.debtId,
+    this.debtName,
+    required this.remindDaysBefore,
+    required this.isActive,
+    this.note,
+  });
+
+  factory RecurringBillItem.fromJson(Map<String, dynamic> json) {
+    final currency = json['currency'] as String;
+    final minorUnit = json['minor_unit'] as int? ?? defaultMinorUnit(currency);
+    return RecurringBillItem(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      amount: Money(
+        atomic: json['amount_atomic'] as int,
+        currency: currency,
+        minorUnit: minorUnit,
+      ),
+      dueDay: json['due_day'] as int,
+      dueDate: json['due_date'] as String,
+      daysUntilDue: json['days_until_due'] as int? ?? 0,
+      isOverdue: json['is_overdue'] as bool? ?? false,
+      isPaid: json['is_paid'] as bool? ?? false,
+      paidAt: json['paid_at'] == null
+          ? null
+          : DateTime.parse(json['paid_at'] as String).toLocal(),
+      paidAmountAtomic: json['paid_amount_atomic'] as int?,
+      periodMonth: json['period_month'] as String,
+      categoryId: json['category_id'] as String?,
+      categoryName: json['category_name'] as String?,
+      accountId: json['account_id'] as String?,
+      accountName: json['account_name'] as String?,
+      debtId: json['debt_id'] as String?,
+      debtName: json['debt_name'] as String?,
+      remindDaysBefore: json['remind_days_before'] as int? ?? 2,
+      isActive: json['is_active'] as bool? ?? true,
+      note: json['note'] as String?,
+    );
+  }
+
+  final String id;
+  final String name;
+  final Money amount;
+  final int dueDay;
+  final String dueDate;
+  final int daysUntilDue;
+  final bool isOverdue;
+  final bool isPaid;
+  final DateTime? paidAt;
+  final int? paidAmountAtomic;
+  final String periodMonth;
+  final String? categoryId;
+  final String? categoryName;
+  final String? accountId;
+  final String? accountName;
+  final String? debtId;
+  final String? debtName;
+  final int remindDaysBefore;
+  final bool isActive;
+  final String? note;
+}
+
+class RecurringBillList {
+  const RecurringBillList({
+    required this.month,
+    required this.currency,
+    required this.minorUnit,
+    required this.totalDueAtomic,
+    required this.totalPaidAtomic,
+    required this.remainingAtomic,
+    required this.unpaidCount,
+    required this.items,
+  });
+
+  factory RecurringBillList.fromJson(Map<String, dynamic> json) =>
+      RecurringBillList(
+        month: json['month'] as String,
+        currency: json['currency'] as String,
+        minorUnit: json['minor_unit'] as int? ?? 0,
+        totalDueAtomic: json['total_due_atomic'] as int? ?? 0,
+        totalPaidAtomic: json['total_paid_atomic'] as int? ?? 0,
+        remainingAtomic: json['remaining_atomic'] as int? ?? 0,
+        unpaidCount: json['unpaid_count'] as int? ?? 0,
+        items: [
+          for (final row in json['items'] as List<dynamic>)
+            RecurringBillItem.fromJson(row as Map<String, dynamic>),
+        ],
+      );
+
+  final String month;
+  final String currency;
+  final int minorUnit;
+  final int totalDueAtomic;
+  final int totalPaidAtomic;
+  final int remainingAtomic;
+  final int unpaidCount;
+  final List<RecurringBillItem> items;
+
+  Money get totalDue =>
+      Money(atomic: totalDueAtomic, currency: currency, minorUnit: minorUnit);
+  Money get totalPaid =>
+      Money(atomic: totalPaidAtomic, currency: currency, minorUnit: minorUnit);
+  Money get remaining =>
+      Money(atomic: remainingAtomic, currency: currency, minorUnit: minorUnit);
+}
+
+class ParsedReceipt {
+  const ParsedReceipt({
+    this.amountAtomic,
+    this.currency = 'IDR',
+    this.description,
+    this.occurredAt,
+    this.transactionType = 'expense',
+    this.suggestedCategoryId,
+    this.suggestedCategoryName,
+    this.suggestedAccountId,
+    this.suggestedAccountName,
+    this.confidence = 'medium',
+    this.notes,
+  });
+
+  factory ParsedReceipt.fromJson(Map<String, dynamic> json) => ParsedReceipt(
+    amountAtomic: json['amount_atomic'] as int?,
+    currency: json['currency'] as String? ?? 'IDR',
+    description: json['description'] as String?,
+    occurredAt: json['occurred_at'] == null
+        ? null
+        : DateTime.parse(json['occurred_at'] as String).toLocal(),
+    transactionType: json['transaction_type'] as String? ?? 'expense',
+    suggestedCategoryId: json['suggested_category_id'] as String?,
+    suggestedCategoryName: json['suggested_category_name'] as String?,
+    suggestedAccountId: json['suggested_account_id'] as String?,
+    suggestedAccountName: json['suggested_account_name'] as String?,
+    confidence: json['confidence'] as String? ?? 'medium',
+    notes: json['notes'] as String?,
+  );
+
+  final int? amountAtomic;
+  final String currency;
+  final String? description;
+  final DateTime? occurredAt;
+  final String transactionType;
+  final String? suggestedCategoryId;
+  final String? suggestedCategoryName;
+  final String? suggestedAccountId;
+  final String? suggestedAccountName;
+  final String confidence;
+  final String? notes;
 }

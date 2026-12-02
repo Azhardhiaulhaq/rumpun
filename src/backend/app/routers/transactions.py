@@ -8,20 +8,27 @@ always be reconciled.
 
 import base64
 import binascii
+import csv
 import hashlib
+import io
 import uuid
-from datetime import datetime
+from collections import defaultdict
+from datetime import UTC, datetime, tzinfo
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Header, Query
-from sqlalchemy import and_, exists, func, or_, select
+from fastapi.responses import PlainTextResponse
+from sqlalchemy import Select, and_, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.currency import default_minor_unit, normalize_currency
 from app.database import get_db
+from app.debt_models import Debt, DebtPayment
 from app.errors import ApiError
+from app.finance_extras_models import AccountPreference
 from app.models import (
     AccountAccessGrant,
     AccountKind,
@@ -33,18 +40,23 @@ from app.models import (
     LedgerTransaction,
     MembershipRole,
     Posting,
+    TransactionCandidate,
     TransactionStatus,
     utcnow,
 )
 from app.push import queue_budget_alerts
 from app.schemas import (
     AccountCreateRequest,
+    AccountDeleteResponse,
     AccountResponse,
+    AccountUpdateRequest,
     BalanceCorrectionRequest,
     TransactionCreateRequest,
     TransactionList,
     TransactionResponse,
     TransactionReverseRequest,
+    TransactionSummary,
+    TransactionUpdateRequest,
     TransferCreateRequest,
     ValuationCreateRequest,
     ValuationResponse,
@@ -73,14 +85,16 @@ def _visible_account_filter(auth: AuthContext) -> ColumnElement[bool]:
     )
 
 
-def _account_for(db: Session, auth: AuthContext, account_id: uuid.UUID) -> FinancialAccount:
-    account = db.scalar(
-        select(FinancialAccount).where(
-            FinancialAccount.id == account_id,
-            FinancialAccount.household_id == auth.household.id,
-            FinancialAccount.status == "active",
-        )
+def _account_for(
+    db: Session, auth: AuthContext, account_id: uuid.UUID, *, allow_archived: bool = False
+) -> FinancialAccount:
+    query = select(FinancialAccount).where(
+        FinancialAccount.id == account_id,
+        FinancialAccount.household_id == auth.household.id,
     )
+    if not allow_archived:
+        query = query.where(FinancialAccount.status == "active")
+    account = db.scalar(query)
     # A missing account and an account in another household read the same, so
     # probing an id cannot confirm that it exists elsewhere.
     if account is None:
@@ -159,6 +173,11 @@ def _as_response(
             )
         )
     }
+    category_name = (
+        db.scalar(select(Category.name).where(Category.id == transaction.category_id))
+        if transaction.category_id is not None
+        else None
+    )
     real = [p for p in postings if accounts[p.account_id].kind != AccountKind.EQUITY]
     primary = next((p for p in real if p.amount_atomic < 0), real[0])
     destination = next(
@@ -176,7 +195,9 @@ def _as_response(
         direction="out" if primary.amount_atomic < 0 else "in",
         minor_unit=accounts[primary.account_id].minor_unit,
         account_id=primary.account_id,
+        account_name=accounts[primary.account_id].name,
         destination_account_id=destination.account_id if destination else None,
+        destination_account_name=(accounts[destination.account_id].name if destination else None),
         destination_amount_atomic=destination.amount_atomic if destination else None,
         destination_currency=destination.currency if destination else None,
         destination_minor_unit=(
@@ -184,29 +205,74 @@ def _as_response(
         ),
         reverses_transaction_id=transaction.reverses_transaction_id,
         category_id=transaction.category_id,
+        category_name=category_name,
         created_at=transaction.created_at,
     )
+
+
+def _account_tx_count(db: Session, household_id: uuid.UUID, account_id: uuid.UUID) -> int:
+    postings = int(
+        db.scalar(
+            select(func.count(func.distinct(Posting.transaction_id))).where(
+                Posting.household_id == household_id,
+                Posting.account_id == account_id,
+            )
+        )
+        or 0
+    )
+    valuations = int(
+        db.scalar(
+            select(func.count(AssetValuation.id)).where(
+                AssetValuation.household_id == household_id,
+                AssetValuation.account_id == account_id,
+            )
+        )
+        or 0
+    )
+    return postings + valuations
 
 
 @router.get("/accounts", response_model=list[AccountResponse])
 def list_accounts(
     auth: Annotated[AuthContext, Depends(get_auth_context)],
     db: Session = Depends(get_db),
+    include_archived: bool = False,
 ) -> list[AccountResponse]:
     """Accounts the caller may post against, for the picker in the app."""
-    rows = db.scalars(
-        select(FinancialAccount)
-        .where(
-            FinancialAccount.household_id == auth.household.id,
-            FinancialAccount.status == "active",
-            # Equity is the balancing side of every entry, not somewhere a
-            # person chooses to spend from.
-            FinancialAccount.kind != AccountKind.EQUITY,
-            (FinancialAccount.visibility == "household") | _visible_account_filter(auth),
+    query = select(FinancialAccount).where(
+        FinancialAccount.household_id == auth.household.id,
+        # Equity is the balancing side of every entry, not somewhere a
+        # person chooses to spend from.
+        FinancialAccount.kind != AccountKind.EQUITY,
+        (FinancialAccount.visibility == "household") | _visible_account_filter(auth),
+    )
+    if not include_archived:
+        query = query.where(FinancialAccount.status == "active")
+    rows = db.scalars(query.order_by(FinancialAccount.status, FinancialAccount.name)).all()
+    posting_counts = dict(
+        db.execute(
+            select(Posting.account_id, func.count(func.distinct(Posting.transaction_id)))
+            .where(Posting.household_id == auth.household.id)
+            .group_by(Posting.account_id)
+        ).all()
+    )
+    valuation_counts = dict(
+        db.execute(
+            select(AssetValuation.account_id, func.count(AssetValuation.id))
+            .where(AssetValuation.household_id == auth.household.id)
+            .group_by(AssetValuation.account_id)
+        ).all()
+    )
+    pinned_ids = set(
+        db.scalars(
+            select(AccountPreference.account_id).where(
+                AccountPreference.user_id == auth.user.id,
+                AccountPreference.household_id == auth.household.id,
+                AccountPreference.is_pinned.is_(True),
+            )
         )
-        .order_by(FinancialAccount.name)
-    ).all()
-    return [
+    )
+    responses = [
         AccountResponse(
             id=a.id,
             name=a.name,
@@ -215,9 +281,170 @@ def list_accounts(
             visibility=a.visibility,
             minor_unit=a.minor_unit,
             unit=a.unit,
+            status=a.status,
+            transaction_count=int(posting_counts.get(a.id, 0)) + int(valuation_counts.get(a.id, 0)),
+            is_pinned=a.id in pinned_ids,
+            owner_label=a.owner_label,
         )
         for a in rows
     ]
+    responses.sort(
+        key=lambda r: (
+            0 if r.status == "active" else 1,
+            0 if r.is_pinned else 1,
+            r.name.lower(),
+        )
+    )
+    return responses
+
+
+@router.patch("/accounts/{account_id}", response_model=AccountResponse)
+def update_account(
+    account_id: uuid.UUID,
+    payload: AccountUpdateRequest,
+    auth: Annotated[AuthContext, Depends(get_auth_context)],
+    db: Session = Depends(get_db),
+) -> AccountResponse:
+    account = _account_for(db, auth, account_id, allow_archived=True)
+    if account.kind == AccountKind.EQUITY:
+        raise ApiError(422, "account_kind_reserved", "Equity accounts are managed by the ledger")
+    mutates_household = any(
+        field in payload.model_fields_set
+        for field in ("name", "status", "owner_label", "clear_owner_label")
+    )
+    if mutates_household:
+        _ensure_writer(auth)
+    if "name" in payload.model_fields_set and payload.name is not None:
+        account.name = payload.name
+    if "status" in payload.model_fields_set and payload.status is not None:
+        account.status = payload.status
+    if payload.clear_owner_label:
+        account.owner_label = None
+    elif "owner_label" in payload.model_fields_set:
+        account.owner_label = payload.owner_label
+
+    pref = db.scalar(
+        select(AccountPreference).where(
+            AccountPreference.user_id == auth.user.id,
+            AccountPreference.account_id == account.id,
+        )
+    )
+    if payload.is_pinned is not None:
+        if pref is None:
+            pref = AccountPreference(
+                household_id=auth.household.id,
+                user_id=auth.user.id,
+                account_id=account.id,
+                is_pinned=payload.is_pinned,
+            )
+            db.add(pref)
+        else:
+            pref.is_pinned = payload.is_pinned
+            pref.updated_at = utcnow()
+    is_pinned = pref.is_pinned if pref is not None else False
+
+    db.add(
+        AuditEvent(
+            household_id=auth.household.id,
+            actor_user_id=auth.user.id,
+            event_type="account.updated",
+            target_type="financial_account",
+            target_id=account.id,
+            metadata_json={
+                "name": account.name,
+                "status": account.status,
+                "owner_label": account.owner_label,
+                "is_pinned": is_pinned,
+            },
+        )
+    )
+    db.commit()
+    return AccountResponse(
+        id=account.id,
+        name=account.name,
+        kind=account.kind,
+        currency=account.currency,
+        visibility=account.visibility,
+        minor_unit=account.minor_unit,
+        unit=account.unit,
+        status=account.status,
+        transaction_count=_account_tx_count(db, auth.household.id, account.id),
+        is_pinned=is_pinned,
+        owner_label=account.owner_label,
+    )
+
+
+@router.delete("/accounts/{account_id}", response_model=AccountDeleteResponse)
+def delete_account(
+    account_id: uuid.UUID,
+    auth: Annotated[AuthContext, Depends(get_auth_context)],
+    db: Session = Depends(get_db),
+) -> AccountDeleteResponse:
+    _ensure_writer(auth)
+    account = _account_for(db, auth, account_id, allow_archived=True)
+    if account.kind == AccountKind.EQUITY:
+        raise ApiError(422, "account_kind_reserved", "Equity accounts are managed by the ledger")
+    has_history = (
+        db.scalar(
+            select(Posting.id)
+            .where(Posting.household_id == auth.household.id, Posting.account_id == account.id)
+            .limit(1)
+        )
+        is not None
+        or db.scalar(
+            select(AssetValuation.id)
+            .where(
+                AssetValuation.household_id == auth.household.id,
+                AssetValuation.account_id == account.id,
+            )
+            .limit(1)
+        )
+        is not None
+        or db.scalar(
+            select(TransactionCandidate.id)
+            .where(
+                TransactionCandidate.household_id == auth.household.id,
+                or_(
+                    TransactionCandidate.proposed_account_id == account.id,
+                    TransactionCandidate.proposed_destination_account_id == account.id,
+                ),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+    if has_history:
+        account.status = "archived"
+        db.add(
+            AuditEvent(
+                household_id=auth.household.id,
+                actor_user_id=auth.user.id,
+                event_type="account.archived",
+                target_type="financial_account",
+                target_id=account.id,
+                metadata_json={"name": account.name},
+            )
+        )
+        db.commit()
+        return AccountDeleteResponse(account_id=account.id, action="archived")
+
+    db.query(AccountAccessGrant).filter(
+        AccountAccessGrant.household_id == auth.household.id,
+        AccountAccessGrant.account_id == account.id,
+    ).delete()
+    db.add(
+        AuditEvent(
+            household_id=auth.household.id,
+            actor_user_id=auth.user.id,
+            event_type="account.deleted",
+            target_type="financial_account",
+            target_id=account.id,
+            metadata_json={"name": account.name},
+        )
+    )
+    db.delete(account)
+    db.commit()
+    return AccountDeleteResponse(account_id=account_id, action="deleted")
 
 
 @router.post("/accounts", response_model=AccountResponse, status_code=201)
@@ -270,6 +497,11 @@ def create_account(
         minor_unit=minor_unit,
         unit=payload.unit.strip() if payload.unit else None,
         visibility=payload.visibility,
+        owner_label=(
+            payload.owner_label.strip()
+            if payload.owner_label and payload.owner_label.strip()
+            else None
+        ),
     )
     db.add(account)
     if payload.visibility == "restricted":
@@ -313,6 +545,7 @@ def create_account(
         visibility=account.visibility,
         minor_unit=account.minor_unit,
         unit=account.unit,
+        owner_label=account.owner_label,
     )
 
 
@@ -412,22 +645,34 @@ def create_valuation(
     return _valuation_response(account, valuation)
 
 
-@router.get("/transactions", response_model=TransactionList)
-def list_transactions(
-    auth: Annotated[AuthContext, Depends(get_auth_context)],
-    db: Session = Depends(get_db),
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    cursor: Annotated[str | None, Query(max_length=300)] = None,
-) -> TransactionList:
-    before_at: datetime | None = None
-    before_id: uuid.UUID | None = None
-    if cursor is not None:
-        try:
-            timestamp, identifier = base64.urlsafe_b64decode(cursor + "===").decode().split("|", 1)
-            before_at = datetime.fromisoformat(timestamp)
-            before_id = uuid.UUID(identifier)
-        except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
-            raise ApiError(422, "invalid_cursor", "Transaction cursor is invalid") from exc
+def _month_bounds(tz_name: str, month: str) -> tuple[datetime, datetime]:
+    try:
+        zone: tzinfo = ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        zone = UTC
+    year, month_number = map(int, month.split("-"))
+    start_local = datetime(year, month_number, 1, tzinfo=zone)
+    if month_number == 12:
+        end_local = datetime(year + 1, 1, 1, tzinfo=zone)
+    else:
+        end_local = datetime(year, month_number + 1, 1, tzinfo=zone)
+    return start_local.astimezone(UTC), end_local.astimezone(UTC)
+
+
+def _filtered_transactions_query(
+    db: Session,
+    auth: AuthContext,
+    *,
+    account_id: uuid.UUID | None,
+    category_id: uuid.UUID | None,
+    transaction_type: str | None,
+    q: str | None,
+    month: str | None,
+    date_from: datetime | None,
+    date_to: datetime | None,
+) -> Select[LedgerTransaction]:
+    if account_id is not None:
+        _account_for(db, auth, account_id, allow_archived=True)
     hidden_posting = exists(
         select(Posting.id)
         .join(FinancialAccount, FinancialAccount.id == Posting.account_id)
@@ -443,17 +688,144 @@ def list_transactions(
         LedgerTransaction.status == TransactionStatus.POSTED,
         ~hidden_posting,
     )
-    if before_at is not None and before_id is not None:
+    if account_id is not None:
         query = query.where(
+            exists(
+                select(Posting.id).where(
+                    Posting.transaction_id == LedgerTransaction.id,
+                    Posting.household_id == auth.household.id,
+                    Posting.account_id == account_id,
+                )
+            )
+        )
+    if category_id is not None:
+        query = query.where(LedgerTransaction.category_id == category_id)
+    if transaction_type is not None:
+        if transaction_type == "debt":
+            query = query.where(
+                LedgerTransaction.transaction_type.in_(
+                    ["debt_payment", "debt_receipt", "debt_drawdown"]
+                )
+            )
+        else:
+            query = query.where(LedgerTransaction.transaction_type == transaction_type)
+    if q is not None and q.strip():
+        query = query.where(LedgerTransaction.description.ilike(f"%{q.strip()}%"))
+    if month is not None:
+        start_utc, end_utc = _month_bounds(auth.household.timezone, month)
+        query = query.where(
+            LedgerTransaction.occurred_at >= start_utc,
+            LedgerTransaction.occurred_at < end_utc,
+        )
+    if date_from is not None:
+        query = query.where(LedgerTransaction.occurred_at >= date_from)
+    if date_to is not None:
+        query = query.where(LedgerTransaction.occurred_at <= date_to)
+    return query
+
+
+def _compute_transaction_summary(
+    db: Session,
+    auth: AuthContext,
+    tx_rows: list[LedgerTransaction],
+    *,
+    account_id: uuid.UUID | None,
+) -> TransactionSummary:
+    income: dict[str, int] = defaultdict(int)
+    expense: dict[str, int] = defaultdict(int)
+    if not tx_rows:
+        return TransactionSummary(total_count=0)
+    tx_ids = [t.id for t in tx_rows]
+    tx_by_id = {t.id: t for t in tx_rows}
+    posting_rows = db.execute(
+        select(Posting, FinancialAccount.kind)
+        .join(FinancialAccount, FinancialAccount.id == Posting.account_id)
+        .where(
+            Posting.household_id == auth.household.id,
+            Posting.transaction_id.in_(tx_ids),
+            FinancialAccount.kind != AccountKind.EQUITY,
+        )
+    ).all()
+    for posting, _ in posting_rows:
+        tx = tx_by_id.get(posting.transaction_id)
+        if tx is None:
+            continue
+        if account_id is not None:
+            if posting.account_id != account_id:
+                continue
+            if posting.amount_atomic > 0:
+                income[posting.currency] += int(posting.amount_atomic)
+            elif posting.amount_atomic < 0:
+                expense[posting.currency] += abs(int(posting.amount_atomic))
+        else:
+            if tx.transaction_type in {"transfer", "opening_balance", "adjustment"}:
+                continue
+            if posting.amount_atomic > 0:
+                income[posting.currency] += int(posting.amount_atomic)
+            elif posting.amount_atomic < 0:
+                expense[posting.currency] += abs(int(posting.amount_atomic))
+    currencies = set(income.keys()) | set(expense.keys())
+    net = {cur: income.get(cur, 0) - expense.get(cur, 0) for cur in currencies}
+    return TransactionSummary(
+        income_by_currency=dict(income),
+        expense_by_currency=dict(expense),
+        net_by_currency=net,
+        total_count=len(tx_rows),
+    )
+
+
+@router.get("/transactions", response_model=TransactionList)
+def list_transactions(
+    auth: Annotated[AuthContext, Depends(get_auth_context)],
+    db: Session = Depends(get_db),
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=300)] = None,
+    account_id: uuid.UUID | None = None,
+    category_id: uuid.UUID | None = None,
+    transaction_type: Annotated[str | None, Query(max_length=32)] = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    month: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+) -> TransactionList:
+    before_at: datetime | None = None
+    before_id: uuid.UUID | None = None
+    if cursor is not None:
+        try:
+            timestamp, identifier = base64.urlsafe_b64decode(cursor + "===").decode().split("|", 1)
+            before_at = datetime.fromisoformat(timestamp)
+            before_id = uuid.UUID(identifier)
+        except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
+            raise ApiError(422, "invalid_cursor", "Transaction cursor is invalid") from exc
+
+    base_query = _filtered_transactions_query(
+        db,
+        auth,
+        account_id=account_id,
+        category_id=category_id,
+        transaction_type=transaction_type,
+        q=q,
+        month=month,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    summary: TransactionSummary | None = None
+    if cursor is None:
+        all_matching = list(db.scalars(base_query))
+        summary = _compute_transaction_summary(db, auth, all_matching, account_id=account_id)
+
+    page_query = base_query
+    if before_at is not None and before_id is not None:
+        page_query = page_query.where(
             or_(
                 LedgerTransaction.occurred_at < before_at,
                 and_(LedgerTransaction.occurred_at == before_at, LedgerTransaction.id < before_id),
             )
         )
     rows = db.scalars(
-        query.order_by(LedgerTransaction.occurred_at.desc(), LedgerTransaction.id.desc()).limit(
-            limit + 1
-        )
+        page_query.order_by(
+            LedgerTransaction.occurred_at.desc(), LedgerTransaction.id.desc()
+        ).limit(limit + 1)
     ).all()
     has_more = len(rows) > limit
     rows = rows[:limit]
@@ -466,7 +838,203 @@ def list_transactions(
     if has_more and rows:
         token = f"{rows[-1].occurred_at.isoformat()}|{rows[-1].id}".encode()
         next_cursor = base64.urlsafe_b64encode(token).decode().rstrip("=")
-    return TransactionList(items=items, next_cursor=next_cursor)
+    return TransactionList(items=items, next_cursor=next_cursor, summary=summary)
+
+
+@router.get("/transactions/export", response_class=PlainTextResponse)
+def export_transactions_csv(
+    auth: Annotated[AuthContext, Depends(get_auth_context)],
+    db: Session = Depends(get_db),
+    account_id: uuid.UUID | None = None,
+    category_id: uuid.UUID | None = None,
+    transaction_type: Annotated[str | None, Query(max_length=32)] = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    month: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+) -> PlainTextResponse:
+    base_query = _filtered_transactions_query(
+        db,
+        auth,
+        account_id=account_id,
+        category_id=category_id,
+        transaction_type=transaction_type,
+        q=q,
+        month=month,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    rows = db.scalars(
+        base_query.order_by(
+            LedgerTransaction.occurred_at.desc(), LedgerTransaction.id.desc()
+        ).limit(5000)
+    ).all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "Tanggal",
+            "Jenis",
+            "Keterangan",
+            "Akun",
+            "Akun Tujuan",
+            "Kategori",
+            "Nominal",
+            "Mata Uang",
+        ]
+    )
+    for tx in rows:
+        postings = list(db.scalars(select(Posting).where(Posting.transaction_id == tx.id)))
+        if not postings:
+            continue
+        item = _as_response(db, tx, postings)
+        amount_display = (
+            item.amount_atomic / (10**item.minor_unit)
+            if item.minor_unit > 0
+            else item.amount_atomic
+        )
+        writer.writerow(
+            [
+                item.occurred_at.isoformat(),
+                item.transaction_type,
+                item.description,
+                item.account_name or "",
+                item.destination_account_name or "",
+                item.category_name or "",
+                amount_display,
+                item.currency,
+            ]
+        )
+    filename = f"rumpun-transaksi-{month or 'semua'}.csv"
+    return PlainTextResponse(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.patch("/transactions/{transaction_id}", response_model=TransactionResponse)
+def update_transaction(
+    transaction_id: uuid.UUID,
+    payload: TransactionUpdateRequest,
+    auth: Annotated[AuthContext, Depends(get_auth_context)],
+    db: Session = Depends(get_db),
+) -> TransactionResponse:
+    _ensure_writer(auth)
+    tx = db.scalar(
+        select(LedgerTransaction).where(
+            LedgerTransaction.id == transaction_id,
+            LedgerTransaction.household_id == auth.household.id,
+            LedgerTransaction.status == TransactionStatus.POSTED,
+        )
+    )
+    if tx is None:
+        raise ApiError(404, "transaction_not_found", "Transaction not found")
+    if tx.transaction_type == "reversal":
+        raise ApiError(422, "reversal_immutable", "Reversal entries cannot be edited")
+
+    postings = list(db.scalars(select(Posting).where(Posting.transaction_id == tx.id)))
+    if not postings:
+        raise ApiError(422, "invalid_transaction", "Transaction has no postings")
+
+    real_postings = []
+    equity_postings = []
+    for p in postings:
+        acct = db.get(FinancialAccount, p.account_id)
+        if acct is None:
+            continue
+        if acct.kind == AccountKind.EQUITY:
+            equity_postings.append((p, acct))
+        else:
+            real_postings.append((p, acct))
+
+    if payload.description is not None:
+        tx.description = payload.description
+    if payload.occurred_at is not None:
+        tx.occurred_at = payload.occurred_at
+
+    new_category: Category | None = None
+    if payload.clear_category:
+        tx.category_id = None
+    elif payload.category_id is not None:
+        if tx.transaction_type in {"transfer", "opening_balance", "adjustment"}:
+            raise ApiError(422, "category_not_applicable", "This transaction type uses no category")
+        expected_type = "income" if tx.transaction_type == "income" else "expense"
+        cat = db.scalar(
+            select(Category).where(
+                Category.id == payload.category_id,
+                Category.household_id == auth.household.id,
+                Category.category_type == expected_type,
+            )
+        )
+        if cat is None:
+            raise ApiError(422, "invalid_category", "Choose a matching category in this household")
+        tx.category_id = cat.id
+        new_category = cat
+
+    if payload.account_id is not None:
+        if len(real_postings) != 1 or len(equity_postings) != 1:
+            raise ApiError(
+                422,
+                "transfer_account_immutable",
+                "Akun transfer tidak bisa diganti langsung; balikkan dan catat ulang.",
+            )
+        target_acct = _account_for(db, auth, payload.account_id)
+        real_posting, old_acct = real_postings[0]
+        if target_acct.currency != old_acct.currency:
+            raise ApiError(
+                422,
+                "currency_mismatch",
+                "Mata uang akun baru harus sama dengan mata uang transaksi",
+            )
+        real_posting.account_id = target_acct.id
+
+    if payload.amount_atomic is not None:
+        if len(real_postings) == 1 and len(equity_postings) == 1:
+            real_posting, _ = real_postings[0]
+            eq_posting, _ = equity_postings[0]
+            sign = 1 if real_posting.amount_atomic >= 0 else -1
+            real_posting.amount_atomic = sign * payload.amount_atomic
+            eq_posting.amount_atomic = -sign * payload.amount_atomic
+        elif len(real_postings) == 2 and not equity_postings:
+            p1, _ = real_postings[0]
+            p2, _ = real_postings[1]
+            if p1.currency != p2.currency:
+                raise ApiError(
+                    422,
+                    "cross_currency_amount_immutable",
+                    "Nominal transfer beda mata uang tidak bisa diubah langsung",
+                )
+            sign1 = 1 if p1.amount_atomic >= 0 else -1
+            p1.amount_atomic = sign1 * payload.amount_atomic
+            p2.amount_atomic = -sign1 * payload.amount_atomic
+        else:
+            raise ApiError(
+                422,
+                "amount_edit_unsupported",
+                "Transaksi ini tidak bisa diubah nominalnya secara langsung",
+            )
+
+    db.add(
+        AuditEvent(
+            household_id=auth.household.id,
+            actor_user_id=auth.user.id,
+            event_type="transaction.updated",
+            target_type="ledger_transaction",
+            target_id=tx.id,
+            metadata_json={"description": tx.description, "category_id": str(tx.category_id)},
+        )
+    )
+    if tx.transaction_type == "expense":
+        cat_for_alert = new_category or (
+            db.get(Category, tx.category_id) if tx.category_id else None
+        )
+        if cat_for_alert is not None:
+            db.flush()
+            queue_budget_alerts(db, auth.household, cat_for_alert, tx.occurred_at)
+    db.commit()
+    refreshed_postings = list(db.scalars(select(Posting).where(Posting.transaction_id == tx.id)))
+    return _as_response(db, tx, refreshed_postings)
 
 
 @router.post("/transactions", response_model=TransactionResponse, status_code=201)
@@ -607,6 +1175,24 @@ def create_transaction(
     return _as_response(db, transaction, postings)
 
 
+def _undo_debt_payment(db: Session, transaction_id: uuid.UUID) -> None:
+    """A reversed payment no longer pays the debt down, so the debt reopens."""
+    payment = db.scalar(
+        select(DebtPayment).where(DebtPayment.ledger_transaction_id == transaction_id)
+    )
+    if payment is None:
+        return
+    debt = db.get(Debt, payment.debt_id)
+    db.delete(payment)
+    db.flush()
+    if debt is None:
+        return
+    db.refresh(debt, attribute_names=["payments"])
+    paid = sum(p.amount_atomic for p in debt.payments)
+    debt.status = "settled" if paid >= debt.principal_atomic else "active"
+    debt.updated_at = utcnow()
+
+
 @router.post(
     "/transactions/{transaction_id}/reverse",
     response_model=TransactionResponse,
@@ -679,6 +1265,7 @@ def reverse_transaction(
         for posting in postings
     ]
     db.add_all(inverse)
+    _undo_debt_payment(db, original.id)
     db.add(
         IdempotencyRecord(
             household_id=auth.household.id,

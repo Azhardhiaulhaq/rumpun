@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import case, exists, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.currency import default_minor_unit
 from app.database import get_db
 from app.models import (
     AccountAccessGrant,
@@ -20,6 +21,7 @@ from app.models import (
 )
 from app.schemas import (
     AccountBalance,
+    CashflowResponse,
     DashboardResponse,
     HouseholdContext,
     RecentTransaction,
@@ -89,7 +91,11 @@ def dashboard(
                 & (LedgerTransaction.household_id == auth.household.id)
                 & (LedgerTransaction.status == TransactionStatus.POSTED),
             )
-            .where(FinancialAccount.household_id == auth.household.id, visible_account)
+            .where(
+                FinancialAccount.household_id == auth.household.id,
+                FinancialAccount.status == "active",
+                visible_account,
+            )
             .group_by(FinancialAccount.id)
             .order_by(FinancialAccount.created_at, FinancialAccount.id)
         ).all(),
@@ -444,4 +450,89 @@ def trends(
         buckets=buckets,
         change_bps=change_bps,
         spend_change_bps=spend_change_bps,
+    )
+
+
+@router.get("/dashboard/cashflow", response_model=CashflowResponse)
+def monthly_cashflow(
+    auth: Annotated[AuthContext, Depends(get_auth_context)],
+    db: Session = Depends(get_db),
+    month: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
+    currency: Annotated[str | None, Query(min_length=3, max_length=12)] = None,
+) -> CashflowResponse:
+    try:
+        zone: tzinfo = ZoneInfo(auth.household.timezone)
+    except ZoneInfoNotFoundError:
+        zone = UTC
+    today = datetime.now(zone)
+    period = month or f"{today.year:04d}-{today.month:02d}"
+    year, month_number = map(int, period.split("-"))
+    target_currency = currency.upper() if currency else auth.household.base_currency
+
+    visible_account = or_(
+        FinancialAccount.visibility == "household",
+        exists(
+            select(AccountAccessGrant.id).where(
+                AccountAccessGrant.household_id == auth.household.id,
+                AccountAccessGrant.account_id == FinancialAccount.id,
+                AccountAccessGrant.user_id == auth.user.id,
+            )
+        ),
+    )
+    rows = db.execute(
+        select(LedgerTransaction, Posting)
+        .join(Posting, Posting.transaction_id == LedgerTransaction.id)
+        .join(FinancialAccount, FinancialAccount.id == Posting.account_id)
+        .where(
+            LedgerTransaction.household_id == auth.household.id,
+            LedgerTransaction.status == TransactionStatus.POSTED,
+            LedgerTransaction.transaction_type.in_(
+                ["income", "expense", "refund", "debt_payment", "debt_receipt"]
+            ),
+            FinancialAccount.kind != AccountKind.EQUITY,
+            FinancialAccount.currency == target_currency,
+            visible_account,
+        )
+    ).all()
+    reversed_ids = set(
+        db.scalars(
+            select(LedgerTransaction.reverses_transaction_id).where(
+                LedgerTransaction.household_id == auth.household.id,
+                LedgerTransaction.status == TransactionStatus.POSTED,
+                LedgerTransaction.reverses_transaction_id.is_not(None),
+            )
+        )
+    )
+    income_atomic = 0
+    expense_atomic = 0
+    debt_paid_atomic = 0
+    for tx, posting in rows:
+        if tx.id in reversed_ids:
+            continue
+        moment = tx.occurred_at
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        local = moment.astimezone(zone)
+        if local.year != year or local.month != month_number:
+            continue
+        if tx.transaction_type in {"income", "debt_receipt"} and posting.amount_atomic > 0:
+            income_atomic += int(posting.amount_atomic)
+        elif tx.transaction_type == "refund" and posting.amount_atomic > 0:
+            expense_atomic = max(0, expense_atomic - int(posting.amount_atomic))
+        elif tx.transaction_type == "expense" and posting.amount_atomic < 0:
+            expense_atomic += abs(int(posting.amount_atomic))
+        elif tx.transaction_type == "debt_payment" and posting.amount_atomic < 0:
+            debt_paid_atomic += abs(int(posting.amount_atomic))
+
+    net_atomic = income_atomic - expense_atomic - debt_paid_atomic
+    savings_rate_bps = round((net_atomic / income_atomic) * 10000) if income_atomic > 0 else None
+    return CashflowResponse(
+        month=period,
+        currency=target_currency,
+        minor_unit=default_minor_unit(target_currency),
+        income_atomic=income_atomic,
+        expense_atomic=expense_atomic,
+        net_atomic=net_atomic,
+        debt_paid_atomic=debt_paid_atomic,
+        savings_rate_bps=savings_rate_bps,
     )

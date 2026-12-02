@@ -107,6 +107,8 @@ All application endpoints use `/api/v1`.
 - `GET|POST /lists`, `GET|PATCH|DELETE /lists/{id}`
 - `POST /lists/{id}/items`, `PATCH|DELETE /lists/{id}/items/{item_id}`, `POST /lists/{id}/clear-checked`
 - `GET|PATCH /lists/preferences`
+- `GET|POST /pantry`, `PATCH|DELETE /pantry/{id}`, `POST /pantry/consume`
+- `POST /pantry/ideas`, `GET /pantry/ideas/latest`
 - `DELETE /notifications/devices`
 
 Authenticated routes accept `Authorization: Bearer <access-token>`. `X-Household-ID` selects an active household, and membership is verified in the same query. If omitted, the earliest membership is selected. Confirmation requires `Idempotency-Key`.
@@ -128,6 +130,26 @@ The same key with a different body is a `409`: replaying the first result would 
 
 Owners, admins, and members can record money.
 Viewers and children can read the ledger but never write to it.
+
+## Pantry and cooking ideas
+
+The pantry (Dapur in the app) records what the household has stored, where (`fridge`, `freezer`, `shelf`), and since when.
+Checking a checklist item with `PATCH /lists/{id}/items/{item_id}` automatically adds it to the pantry, in the fridge, with today's UTC date, its quantity and note, and the member who checked it. The checked row stays in the checklist. Its pantry client id is `list-item-<item id>`.
+Unchecking removes the linked pantry item. Retrying an already-checked update does not add another item, including after that purchase has been consumed or deleted from the pantry. Uncheck and check again to record a new purchase.
+Clearing checked rows, deleting a row, or deleting a checklist leaves its pantry purchases intact. If the pantry has reached its 500-item limit, checking fails without saving any part of that item update.
+Migration `c2e7f9a31b64` backfills existing checked checklist rows that have no linked pantry item, using the checked date (or creation date when absent), quantity, note, and checker. It does not remove checklist rows or overwrite inventory; its downgrade keeps the backfilled purchases.
+Viewers and children can read the pantry but not change it.
+
+`POST /pantry/ideas` asks a language model for three recipes that use the oldest items first and stores the answer so every member sees it through `GET /pantry/ideas/latest`.
+A household can ask twelve times per UTC day.
+The model is reached through any OpenAI-compatible chat completions API:
+
+- `RUMPUN_RECIPE_API_URL`: base URL ending in `/v1`. When unset, the endpoint answers `503 recipe_service_unavailable`.
+- `RUMPUN_RECIPE_API_KEY`: sent as a bearer token.
+- `RUMPUN_RECIPE_MODEL`: defaults to `cc/claude-opus-5-5`.
+- `RUMPUN_RECIPE_TIMEOUT_SECONDS`: defaults to `90`.
+
+A failed call or a reply that is not the expected JSON answers `502 recipe_service_failed` and stores nothing.
 
 ## Transaction email
 

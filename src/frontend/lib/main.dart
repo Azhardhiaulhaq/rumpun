@@ -9,6 +9,11 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'api/auth_repository.dart';
 import 'api/models.dart';
+import 'finance/bills_screen.dart';
+import 'finance/debts_screen.dart';
+import 'finance/finance_tokens.dart';
+import 'finance/quick_record_sheet.dart';
+import 'finance/review_inbox_screen.dart';
 import 'ledger_screen.dart';
 import 'category_screen.dart';
 import 'gmail_connect_screen.dart';
@@ -104,6 +109,24 @@ String describeAuthError(Object error) {
         return 'Sudah ada 100 daftar. Hapus yang lama dulu.';
       case 'list_item_limit':
         return 'Daftar ini sudah penuh. Hapus barang yang sudah dibeli dulu.';
+      case 'pantry_read_only':
+        return 'Peranmu hanya bisa melihat isi dapur, belum bisa mengubahnya.';
+      case 'pantry_item_not_found':
+        return 'Bahan ini sudah dihapus dari dapur.';
+      case 'pantry_limit':
+        return 'Dapur sudah berisi 500 bahan. Hapus yang sudah habis dulu.';
+      case 'pantry_empty':
+        return 'Dapur masih kosong. Tambahkan bahan dulu supaya ada yang bisa dimasak.';
+      case 'recipe_service_unavailable':
+        return 'Ide masak belum diaktifkan di server.';
+      case 'recipe_service_failed':
+        return 'Ide masak gagal dibuat kali ini. Coba lagi sebentar lagi.';
+      case 'pantry_ideas_limit':
+        return 'Jatah ide masak hari ini sudah habis. Coba lagi besok.';
+      case 'balance_unchanged':
+        return 'Saldonya sudah sama dengan catatan.';
+      case 'account_uses_valuation':
+        return 'Akun ini dinilai lewat Catat nilai, bukan koreksi saldo.';
       default:
         return error.message;
     }
@@ -1579,10 +1602,16 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.auth,
     this.financeOverview = false,
+    this.onOpenDebts,
+    this.onOpenBills,
+    this.onOpenCategoryHistory,
   });
 
   final AuthRepository auth;
   final bool financeOverview;
+  final VoidCallback? onOpenDebts;
+  final VoidCallback? onOpenBills;
+  final void Function(String categoryId, String month)? onOpenCategoryHistory;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -1595,6 +1624,10 @@ class _HomeScreenState extends State<HomeScreen> {
   // balance, which is what people open the app for.
   Future<Trends>? _trends;
   Future<MonthlySpending>? _spending;
+  Future<MonthlyCashflow>? _cashflow;
+  Future<RecurringBillList>? _bills;
+  Future<DebtList>? _debts;
+  late String _selectedMonth = currentMonthParam();
   String? _selectedTrendCurrency;
   bool _balanceVisible = true;
 
@@ -1607,7 +1640,40 @@ class _HomeScreenState extends State<HomeScreen> {
   /// failure is claimed here while still being left on the future for the
   /// FutureBuilder to render.
   Future<MonthlySpending> _loadSpending() {
-    final request = widget.auth.monthlySpending();
+    final request = widget.auth.monthlySpending(month: _selectedMonth);
+    unawaited(request.then<void>((_) {}, onError: (Object _) {}));
+    return request;
+  }
+
+  Future<MonthlyCashflow> _loadCashflow() {
+    final request = widget.auth.monthlyCashflow(month: _selectedMonth).catchError(
+      (_) => MonthlyCashflow(
+        month: _selectedMonth,
+        currency: _household?.baseCurrency ?? 'IDR',
+        minorUnit: defaultMinorUnit(_household?.baseCurrency ?? 'IDR'),
+        incomeAtomic: 0,
+        expenseAtomic: 0,
+        netAtomic: 0,
+        debtPaidAtomic: 0,
+      ),
+    );
+    unawaited(request.then<void>((_) {}, onError: (Object _) {}));
+    return request;
+  }
+
+  Future<RecurringBillList> _loadBills() {
+    final request = widget.auth.bills(month: _selectedMonth).catchError(
+      (_) => RecurringBillList(
+        month: _selectedMonth,
+        currency: _household?.baseCurrency ?? 'IDR',
+        minorUnit: defaultMinorUnit(_household?.baseCurrency ?? 'IDR'),
+        totalDueAtomic: 0,
+        totalPaidAtomic: 0,
+        remainingAtomic: 0,
+        unpaidCount: 0,
+        items: const [],
+      ),
+    );
     unawaited(request.then<void>((_) {}, onError: (Object _) {}));
     return request;
   }
@@ -1618,12 +1684,36 @@ class _HomeScreenState extends State<HomeScreen> {
     return request;
   }
 
+  Future<DebtList> _loadDebts() {
+    final request = widget.auth.debts().catchError(
+      (_) => const DebtList(
+        items: [],
+        payableByCurrency: {},
+        receivableByCurrency: {},
+      ),
+    );
+    unawaited(request.then<void>((_) {}, onError: (Object _) {}));
+    return request;
+  }
+
   @override
   void initState() {
     super.initState();
     _future = widget.auth.dashboard();
     _trends = _loadTrends();
     _spending = _loadSpending();
+    _cashflow = _loadCashflow();
+    _bills = _loadBills();
+    _debts = _loadDebts();
+  }
+
+  void _stepMonth(int delta) {
+    setState(() {
+      _selectedMonth = stepMonthParam(_selectedMonth, delta);
+      _spending = _loadSpending();
+      _cashflow = _loadCashflow();
+      _bills = _loadBills();
+    });
   }
 
   @override
@@ -1636,16 +1726,25 @@ class _HomeScreenState extends State<HomeScreen> {
     final next = widget.auth.dashboard();
     final nextTrends = _loadTrends();
     final nextSpending = _loadSpending();
+    final nextCashflow = _loadCashflow();
+    final nextBills = _loadBills();
+    final nextDebts = _loadDebts();
     setState(() {
       _future = next;
       _trends = nextTrends;
       _spending = nextSpending;
+      _cashflow = nextCashflow;
+      _bills = nextBills;
+      _debts = nextDebts;
     });
     // Swallowed here because the FutureBuilder renders the failure; letting it
     // escape would also break the pull-to-refresh spinner.
     await next.then<void>((_) {}).catchError((Object _) {});
     await nextTrends.then<void>((_) {}).catchError((Object _) {});
     await nextSpending.then<void>((_) {}).catchError((Object _) {});
+    await nextCashflow.then<void>((_) {}).catchError((Object _) {});
+    await nextBills.then<void>((_) {}).catchError((Object _) {});
+    await nextDebts.then<void>((_) {}).catchError((Object _) {});
   }
 
   void _selectTrendCurrency(String currency) {
@@ -1767,14 +1866,24 @@ class _HomeScreenState extends State<HomeScreen> {
       child: ListView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 6, 20, 30),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          6,
+          20,
+          widget.financeOverview ? 96 : 30,
+        ),
         children: [
           if (widget.financeOverview)
-            FinanceBalanceCard(
-              dashboard: data,
-              visible: _balanceVisible,
-              onToggle: () =>
-                  setState(() => _balanceVisible = !_balanceVisible),
+            FutureBuilder<DebtList>(
+              future: _debts,
+              builder: (context, debtSnap) => FinanceBalanceCard(
+                dashboard: data,
+                visible: _balanceVisible,
+                debts: debtSnap.data,
+                onOpenDebts: widget.onOpenDebts,
+                onToggle: () =>
+                    setState(() => _balanceVisible = !_balanceVisible),
+              ),
             )
           else
             AssetsCarousel(
@@ -1783,6 +1892,252 @@ class _HomeScreenState extends State<HomeScreen> {
               onToggle: () =>
                   setState(() => _balanceVisible = !_balanceVisible),
             ),
+          if (widget.financeOverview) ...[
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFE9DB),
+                    foregroundColor: AppColors.deepClay,
+                    minimumSize: const Size(48, 46),
+                  ),
+                  onPressed: () async {
+                    if (await _showRecordChoice(context, widget.auth) &&
+                        mounted) {
+                      await _reload();
+                    }
+                  },
+                  icon: const Icon(Icons.add, size: 19),
+                  label: const Text('Catat uang'),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 46),
+                  ),
+                  onPressed: () async {
+                    if (await _showTransfer(context, widget.auth) && mounted) {
+                      await _reload();
+                    }
+                  },
+                  icon: const Icon(Icons.swap_horiz, size: 19),
+                  label: const Text('Pindah dana'),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 46),
+                  ),
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => CategoryScreen(auth: widget.auth),
+                      ),
+                    );
+                    if (mounted) await _reload();
+                  },
+                  icon: const Icon(Icons.category_outlined, size: 19),
+                  label: const Text('Kategori'),
+                ),
+              ],
+            ),
+            if (_debts != null)
+              FutureBuilder<DebtList>(
+                future: _debts,
+                builder: (context, snapshot) {
+                  final debtData = snapshot.data;
+                  if (debtData == null || debtData.activeItems.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: ActiveDebtsSummaryCard(
+                      debts: debtData,
+                      baseCurrency: data.household.baseCurrency,
+                      visible: _balanceVisible,
+                      onOpen: widget.onOpenDebts ?? () {},
+                    ),
+                  );
+                },
+              ),
+            if (_bills != null)
+              FutureBuilder<RecurringBillList>(
+                future: _bills,
+                builder: (context, snapshot) {
+                  final billData = snapshot.data;
+                  if (billData == null || billData.unpaidCount == 0) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: UpcomingBillsCard(
+                      bills: billData,
+                      hideBalances: !_balanceVisible,
+                      onOpenBills: widget.onOpenBills ?? () {},
+                    ),
+                  );
+                },
+              ),
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                const Text(
+                  'Ringkasan bulan',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Bulan sebelumnya',
+                      onPressed: () => _stepMonth(-1),
+                      icon: const Icon(Icons.chevron_left, size: 20),
+                    ),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.hairline),
+                        ),
+                        child: Text(
+                          formatMonthLabel(_selectedMonth),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Bulan berikutnya',
+                      onPressed: () => _stepMonth(1),
+                      icon: const Icon(Icons.chevron_right, size: 20),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            if (_cashflow != null)
+              FutureBuilder<MonthlyCashflow>(
+                future: _cashflow,
+                builder: (context, snapshot) {
+                  final cf = snapshot.data;
+                  if (cf == null) return const SizedBox.shrink();
+                  final pct = cf.savingsRateBps == null
+                      ? null
+                      : (cf.savingsRateBps! / 100).round();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.hairline),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _CashflowColumn(
+                                  label: 'Masuk',
+                                  value: _balanceVisible
+                                      ? cf.income.format()
+                                      : '••••••',
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                              Expanded(
+                                child: _CashflowColumn(
+                                  label: 'Keluar',
+                                  value: _balanceVisible
+                                      ? cf.expense.format()
+                                      : '••••••',
+                                  color: AppColors.deepClay,
+                                ),
+                              ),
+                              Expanded(
+                                child: _CashflowColumn(
+                                  label: 'Sisa bulan',
+                                  value: _balanceVisible
+                                      ? cf.net.format(signed: true)
+                                      : '••••••',
+                                  color: cf.netAtomic >= 0
+                                      ? AppColors.forest
+                                      : AppColors.deepClay,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (pct != null || cf.debtPaidAtomic > 0) ...[
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                if (pct != null)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: pct >= 0
+                                          ? FinanceColors.sage
+                                          : FinanceColors.warmClaySurface,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      pct >= 0
+                                          ? 'Tersimpan $pct% dari pemasukan'
+                                          : 'Pengeluaran melebihi pemasukan',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: pct >= 0
+                                            ? AppColors.forest
+                                            : AppColors.deepClay,
+                                      ),
+                                    ),
+                                  ),
+                                if (cf.debtPaidAtomic > 0)
+                                  Text(
+                                    'Termasuk cicilan utang ${_balanceVisible ? cf.debtPaid.format() : '••••••'}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.mutedInk,
+                                      fontFeatures: tabularNumbers,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+          ],
           if (widget.financeOverview && _spending != null)
             FutureBuilder<MonthlySpending>(
               future: _spending,
@@ -1793,47 +2148,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   padding: const EdgeInsets.only(top: 14),
                   child: BudgetMoodCard(
                     spending: spending,
-                    onOpen: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => CategoryScreen(auth: widget.auth),
-                      ),
-                    ),
+                    onOpen: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => CategoryScreen(auth: widget.auth),
+                        ),
+                      );
+                      if (mounted) await _reload();
+                    },
                   ),
                 );
               },
             ),
-          if (widget.financeOverview) ...[
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFE9DB),
-                    foregroundColor: AppColors.deepClay,
-                  ),
-                  onPressed: () async {
-                    if (await _showRecordChoice(context, widget.auth) &&
-                        mounted) {
-                      await _reload();
-                    }
-                  },
-                  icon: const Icon(Icons.add),
-                  label: const Text('Catat uang'),
-                ),
-                TextButton.icon(
-                  onPressed: () async {
-                    if (await _showTransfer(context, widget.auth) && mounted) {
-                      await _reload();
-                    }
-                  },
-                  icon: const Icon(Icons.swap_horiz),
-                  label: const Text('Pindah dana'),
-                ),
-              ],
-            ),
-          ],
           if (!widget.financeOverview) ...[
             const SizedBox(height: 18),
             Row(
@@ -1877,20 +2203,20 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: const Icon(Icons.menu_book_outlined),
               label: const Text('Lihat akun dan riwayat'),
             ),
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => CategoryScreen(auth: widget.auth),
+                  ),
+                );
+                if (mounted) await _reload();
+              },
+              icon: const Icon(Icons.category_outlined),
+              label: const Text('Atur kategori & anggaran'),
+            ),
           ],
-          const SizedBox(height: 24),
-          TextButton.icon(
-            onPressed: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => CategoryScreen(auth: widget.auth),
-                ),
-              );
-              if (mounted) await _reload();
-            },
-            icon: const Icon(Icons.category_outlined),
-            label: const Text('Atur kategori & anggaran'),
-          ),
           const SizedBox(height: 20),
           if (data.currencies.length > 1) ...[
             Text(
@@ -1932,9 +2258,57 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
           TrendsSection(future: _trends, onRetry: _reload),
           const SizedBox(height: 28),
-          CategoryPieSection(future: _spending, onRetry: _reload),
+          CategoryPieSection(
+            future: _spending,
+            onRetry: _reload,
+            onSelectCategory: widget.onOpenCategoryHistory == null
+                ? null
+                : (categoryId) =>
+                      widget.onOpenCategoryHistory!(categoryId, _selectedMonth),
+          ),
         ],
       ),
+    );
+  }
+}
+
+class _CashflowColumn extends StatelessWidget {
+  const _CashflowColumn({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: AppColors.mutedInk,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: color,
+            fontFeatures: tabularNumbers,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -3330,116 +3704,13 @@ class NetWorthPainter extends CustomPainter {
       old.active != active;
 }
 
-class ReviewScreen extends StatefulWidget {
+class ReviewScreen extends StatelessWidget {
   const ReviewScreen({super.key, required this.auth});
 
   final AuthRepository auth;
 
   @override
-  State<ReviewScreen> createState() => _ReviewScreenState();
-}
-
-class _ReviewScreenState extends State<ReviewScreen> {
-  late Future<CandidateList> _future;
-
-  @override
-  void initState() {
-    super.initState();
-    _future = widget.auth.candidates();
-  }
-
-  Future<void> _reload() async {
-    final next = widget.auth.candidates();
-    setState(() {
-      _future = next;
-    });
-    await next.then<void>((_) {}).catchError((Object _) {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      bottom: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 8),
-            child: Text(
-              'Tinjau dulu',
-              style: Theme.of(context).textTheme.headlineLarge,
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(22, 0, 22, 0),
-            child: Text(
-              'Email hanya menjadi usulan. Kamu yang memutuskan apa yang '
-              'masuk ke catatan.',
-              style: TextStyle(
-                color: AppColors.mutedInk,
-                height: 1.5,
-                fontSize: 14,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: FutureBuilder<CandidateList>(
-              future: _future,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const DataStateView(
-                    icon: Icons.mark_email_read_outlined,
-                    title: 'Memeriksa email transaksi',
-                    message:
-                        'Rumpun sedang mengambil usulan yang cocok '
-                        'dengan aturan emailmu.',
-                    loading: true,
-                  );
-                }
-                if (snapshot.hasError) {
-                  return DataStateView(
-                    icon: Icons.sync_problem_outlined,
-                    title: 'Email belum dapat diperiksa',
-                    message: describeAuthError(snapshot.error!),
-                    actionLabel: 'Coba lagi',
-                    onAction: _reload,
-                  );
-                }
-                final items = snapshot.data!.items;
-                if (items.isEmpty) {
-                  return DataStateView(
-                    icon: Icons.done_all,
-                    mood: TunasMood.wave,
-                    title: 'Tidak ada yang menunggu',
-                    message:
-                        'Usulan dari email akan muncul di sini setelah '
-                        'Gmail terhubung dan ada transaksi yang cocok.',
-                    actionLabel: 'Muat ulang',
-                    onAction: _reload,
-                  );
-                }
-                return RefreshIndicator(
-                  color: AppColors.forest,
-                  onRefresh: _reload,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 30),
-                    itemCount: items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) => CandidateCard(
-                      auth: widget.auth,
-                      candidate: items[index],
-                      onDone: _reload,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ReviewInboxScreen(auth: auth);
 }
 
 /// One proposed transaction. Confirm and reject are on the card because the
@@ -4638,55 +4909,10 @@ Future<bool> _showAddTransaction(
 Future<bool> _showRecordChoice(
   BuildContext context,
   AuthRepository auth,
-) async {
-  final choice = await showModalBottomSheet<String>(
-    context: context,
-    useSafeArea: true,
-    builder: (context) => Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('Catat uang', style: Theme.of(context).textTheme.titleLarge),
-          for (final (value, label, icon) in [
-            ('expense', 'Pengeluaran', Icons.arrow_upward),
-            ('income', 'Pemasukan', Icons.arrow_downward),
-            ('transfer', 'Transfer antar akun', Icons.swap_horiz),
-          ])
-            ListTile(
-              leading: Icon(icon),
-              title: Text(label),
-              onTap: () => Navigator.pop(context, value),
-            ),
-        ],
-      ),
-    ),
-  );
-  if (choice == null || !context.mounted) return false;
-  if (choice == 'transfer') return _showTransfer(context, auth);
-  return await showModalBottomSheet<bool>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        backgroundColor: AppColors.surface,
-        builder: (_) => MoneySheet(auth: auth, initialType: choice),
-      ) ??
-      false;
-}
+) => showQuickRecordSheet(context, auth);
 
-Future<bool> _showTransfer(BuildContext context, AuthRepository auth) async {
-  final saved = await showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: AppColors.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-    ),
-    builder: (_) => TransferSheet(auth: auth),
-  );
-  return saved ?? false;
-}
+Future<bool> _showTransfer(BuildContext context, AuthRepository auth) =>
+    showQuickRecordSheet(context, auth, initialMode: 'transfer');
 
 /// Digits only, formatted as the user types, because an amount typed as
 /// "286500" is much easier to check when it reads "286.500".

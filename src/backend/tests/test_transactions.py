@@ -277,6 +277,41 @@ class TestRecording:
         response = _post(client, token, account, key=f"bad{field}{value}", **{field: value})
         assert response.status_code == 422
 
+    def test_editing_a_balance_posts_one_balanced_correction(self, client, db) -> None:
+        from sqlalchemy import func, select
+
+        from app.models import Posting
+
+        token = _household(client, "correct@rumpun.app")
+        account = _first_account(client, token)
+        _post(client, token, account, transaction_type="income", amount_atomic=500000, key="c-in")
+        url = f"/api/v1/accounts/{account}/correct"
+        headers = {**_auth(token), "Idempotency-Key": "correct-1"}
+        body = {"balance_atomic": 320000, "description": "Biaya admin"}
+        first = client.post(url, json=body, headers=headers)
+        assert first.status_code == 201
+        assert first.json()["transaction_type"] == "adjustment"
+        assert first.json()["description"] == "Biaya admin"
+        # A retried tap must not correct twice.
+        assert client.post(url, json=body, headers=headers).json()["id"] == first.json()["id"]
+
+        balances = {
+            a["account_id"]: a["balance_atomic"]
+            for a in client.get("/api/v1/dashboard", headers=_auth(token)).json()["accounts"]
+        }
+        assert balances[account] == 320000
+        assert db.scalar(select(func.sum(Posting.amount_atomic))) == 0
+        history = client.get("/api/v1/transactions", headers=_auth(token)).json()["items"]
+        assert [item["transaction_type"] for item in history] == ["adjustment", "income"]
+
+        unchanged = client.post(
+            url,
+            json={"balance_atomic": 320000},
+            headers={**_auth(token), "Idempotency-Key": "correct-2"},
+        )
+        assert unchanged.status_code == 422
+        assert unchanged.json()["error"]["code"] == "balance_unchanged"
+
 
 class TestIsolation:
     def test_another_household_account_reads_as_missing(self, client) -> None:

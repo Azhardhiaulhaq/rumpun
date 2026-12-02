@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import 'api/auth_repository.dart';
 import 'api/models.dart';
+import 'finance/debts_screen.dart';
+import 'finance/finance_tokens.dart';
+import 'finance/quick_record_sheet.dart';
 import 'ledger_screen.dart';
 import 'lists/lists_repository.dart';
 import 'tunas/tunas.dart';
@@ -673,87 +676,177 @@ class FinanceBalanceCard extends StatelessWidget {
     required this.dashboard,
     required this.visible,
     required this.onToggle,
+    this.debts,
+    this.onOpenDebts,
   });
   final Dashboard dashboard;
   final bool visible;
   final VoidCallback onToggle;
+  final DebtList? debts;
+  final VoidCallback? onOpenDebts;
+
   @override
-  Widget build(BuildContext context) => _HomeCard(
-    color: _sage,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(
-              Icons.account_balance_wallet_outlined,
-              color: _slate,
-              size: 22,
+  Widget build(BuildContext context) {
+    final baseCurrency = dashboard.household.baseCurrency;
+    final minor = defaultMinorUnit(baseCurrency);
+    final totalAssetAtomic = dashboard.totalsByCurrency[baseCurrency] ?? 0;
+    final payableAtomic = debts?.payableByCurrency[baseCurrency] ?? 0;
+    final receivableAtomic = debts?.receivableByCurrency[baseCurrency] ?? 0;
+    final hasDebtSummary = payableAtomic > 0 || receivableAtomic > 0;
+    final netWorth = Money(
+      atomic: totalAssetAtomic - payableAtomic + receivableAtomic,
+      currency: baseCurrency,
+      minorUnit: minor,
+    );
+
+    return _HomeCard(
+      color: _sage,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.account_balance_wallet_outlined,
+                color: _slate,
+                size: 22,
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Total aset',
+                  style: TextStyle(
+                    color: AppColors.mutedInk,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: visible ? 'Sembunyikan jumlah' : 'Tampilkan jumlah',
+                onPressed: onToggle,
+                icon: Icon(
+                  visible
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  color: _slate,
+                  size: 21,
+                ),
+              ),
+            ],
+          ),
+          for (final currency in dashboard.currencies)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: visible
+                  ? CountUpMoney(
+                      money: dashboard.totalIn(currency),
+                      style: TextStyle(
+                        fontSize: currency == dashboard.currencies.first
+                            ? 30
+                            : 20,
+                        height: 1.25,
+                        color: _slate,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: tabularNumbers,
+                      ),
+                    )
+                  : Text(
+                      '••••••',
+                      style: TextStyle(
+                        fontSize: currency == dashboard.currencies.first
+                            ? 30
+                            : 20,
+                        height: 1.25,
+                        color: _slate,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
             ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Text(
-                'Total aset',
-                style: TextStyle(
-                  color: AppColors.mutedInk,
-                  fontWeight: FontWeight.w600,
+          if (hasDebtSummary) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1, color: AppColors.hairline),
+            const SizedBox(height: 10),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: onOpenDebts,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Kekayaan bersih (setelah utang)',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.mutedInk,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          visible ? netWorth.format() : '••••••',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: _slate,
+                            fontFeatures: tabularNumbers,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (payableAtomic > 0) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Sisa utang aktif',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.mutedInk,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            visible
+                                ? Money(
+                                    atomic: payableAtomic,
+                                    currency: baseCurrency,
+                                    minorUnit: minor,
+                                  ).format()
+                                : '••••••',
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.deepClay,
+                              fontFeatures: tabularNumbers,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
-            IconButton(
-              tooltip: visible ? 'Sembunyikan jumlah' : 'Tampilkan jumlah',
-              onPressed: onToggle,
-              icon: Icon(
-                visible
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-                color: _slate,
-                size: 21,
-              ),
-            ),
           ],
-        ),
-        for (final currency in dashboard.currencies)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: visible
-                ? CountUpMoney(
-                    money: dashboard.totalIn(currency),
-                    style: TextStyle(
-                      fontSize: currency == dashboard.currencies.first
-                          ? 30
-                          : 20,
-                      height: 1.3,
-                      color: _slate,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  )
-                : Text(
-                    '••••••',
-                    style: TextStyle(
-                      fontSize: currency == dashboard.currencies.first
-                          ? 30
-                          : 20,
-                      height: 1.3,
-                      color: _slate,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+          const SizedBox(height: 10),
+          Text(
+            dashboard.isEmpty
+                ? 'Belum ada akun. Tambahkan akun untuk mulai mencatat.'
+                : 'Mata uang terpisah · Berdasarkan catatan aset terakhir',
+            style: const TextStyle(
+              color: AppColors.mutedInk,
+              fontSize: 12,
+              height: 1.45,
+            ),
           ),
-        const SizedBox(height: 12),
-        Text(
-          dashboard.isEmpty
-              ? 'Belum ada akun. Tambahkan akun untuk mulai mencatat.'
-              : 'Mata uang terpisah · Berdasarkan catatan aset terakhir',
-          style: const TextStyle(
-            color: AppColors.mutedInk,
-            fontSize: 12,
-            height: 1.5,
-          ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class FinanceScreen extends StatefulWidget {
@@ -771,9 +864,35 @@ class FinanceScreen extends StatefulWidget {
 class FinanceScreenState extends State<FinanceScreen> {
   late int _index = widget.initialDestination;
   late Future<CandidateList> _reviews = widget.auth.candidates();
-  void select(int index) {
+  String? _historyAccountId;
+  String? _historyCategoryId;
+  String? _historyMonth;
+  String _debtsSubTab = 'debts';
+  int _reloadTick = 0;
+
+  bool get _canWrite => const {
+    'owner',
+    'admin',
+    'member',
+  }.contains(widget.auth.session?.household?.role);
+
+  void select(
+    int index, {
+    String? accountId,
+    String? categoryId,
+    String? month,
+    String? debtsSubTab,
+  }) {
     setState(() {
       _index = index;
+      if (index == 1) {
+        _historyAccountId = accountId;
+        _historyCategoryId = categoryId;
+        _historyMonth = month;
+      }
+      if (index == 4 && debtsSubTab != null) {
+        _debtsSubTab = debtsSubTab;
+      }
       _reviews = widget.auth.candidates();
     });
   }
@@ -784,85 +903,174 @@ class FinanceScreenState extends State<FinanceScreen> {
     return true;
   }
 
+  Future<void> _quickRecord() async {
+    final saved = await showQuickRecordSheet(
+      context,
+      widget.auth,
+      initialAccountId: _index == 1 ? _historyAccountId : null,
+    );
+    if (saved && mounted) {
+      setState(() {
+        _reloadTick++;
+        _reviews = widget.auth.candidates();
+      });
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => SafeArea(
-    bottom: false,
-    child: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Keuangan',
-              style: Theme.of(context).textTheme.headlineMedium,
+  Widget build(BuildContext context) {
+    final showQuickFab =
+        _canWrite && (_index == 0 || _index == 1 || _index == 3);
+    return Scaffold(
+      backgroundColor: AppColors.paper,
+      floatingActionButton: showQuickFab
+          ? FloatingActionButton.extended(
+              heroTag: 'finance-quick-record',
+              backgroundColor: _apricot,
+              foregroundColor: AppColors.deepClay,
+              elevation: 2,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: const BorderSide(color: Color(0xFFE7C5B2)),
+              ),
+              onPressed: _quickRecord,
+              icon: const Icon(Icons.add),
+              label: const Text(
+                'Catat',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            )
+          : null,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Keuangan',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+              ),
             ),
-          ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            children: [
-              for (final (index, label) in [
-                'Ringkasan',
-                'Riwayat',
-                'Tinjau',
-                'Akun & aset',
-              ].indexed)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      backgroundColor: index == _index ? _sage : null,
-                      foregroundColor: index == _index
-                          ? _slate
-                          : AppColors.mutedInk,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  for (final (index, label) in const [
+                    'Ringkasan',
+                    'Riwayat',
+                    'Tinjau',
+                    'Akun & aset',
+                    'Utang',
+                  ].indexed)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 44),
+                          backgroundColor: index == _index ? _sage : null,
+                          foregroundColor: index == _index
+                              ? AppColors.forest
+                              : AppColors.mutedInk,
+                          side: index == _index
+                              ? const BorderSide(color: AppColors.forest)
+                              : BorderSide.none,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () => select(index),
+                        child: index == 2
+                            ? FutureBuilder<CandidateList>(
+                                future: _reviews,
+                                builder: (context, snapshot) => Row(
+                                  children: [
+                                    Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontWeight: index == _index
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                      ),
+                                    ),
+                                    if (snapshot.hasData &&
+                                        snapshot.data!.items.isNotEmpty) ...[
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '(${snapshot.data!.items.length})',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.deepClay,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              )
+                            : Text(
+                                label,
+                                style: TextStyle(
+                                  fontWeight: index == _index
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                ),
+                              ),
                       ),
                     ),
-                    onPressed: () => select(index),
-                    child: index == 2
-                        ? FutureBuilder<CandidateList>(
-                            future: _reviews,
-                            builder: (context, snapshot) => Row(
-                              children: [
-                                Text(label),
-                                if (snapshot.hasData &&
-                                    snapshot.data!.items.isNotEmpty) ...[
-                                  const SizedBox(width: 6),
-                                  Text('(${snapshot.data!.items.length})'),
-                                ],
-                              ],
-                            ),
-                          )
-                        : Text(label),
+                ],
+              ),
+            ),
+            Expanded(
+              child: switch (_index) {
+                1 => LedgerScreen(
+                  key: ValueKey(
+                    'history-${_historyAccountId ?? 'all'}-${_historyCategoryId ?? 'all'}-${_historyMonth ?? 'all'}-$_reloadTick',
+                  ),
+                  auth: widget.auth,
+                  view: LedgerView.history,
+                  initialAccountId: _historyAccountId,
+                  initialCategoryId: _historyCategoryId,
+                  initialMonth: _historyMonth,
+                ),
+                2 => ReviewScreen(
+                  key: ValueKey('review-$_reloadTick'),
+                  auth: widget.auth,
+                ),
+                3 => LedgerScreen(
+                  key: ValueKey('accounts-$_reloadTick'),
+                  auth: widget.auth,
+                  view: LedgerView.accounts,
+                  onOpenAccountHistory: (accountId) =>
+                      select(1, accountId: accountId),
+                ),
+                4 => DebtsScreen(
+                  key: ValueKey('debts-$_debtsSubTab-$_reloadTick'),
+                  auth: widget.auth,
+                  initialSubTab: _debtsSubTab,
+                ),
+                _ => HomeScreen(
+                  key: ValueKey('overview-$_reloadTick'),
+                  auth: widget.auth,
+                  financeOverview: true,
+                  onOpenDebts: () => select(4, debtsSubTab: 'debts'),
+                  onOpenBills: () => select(4, debtsSubTab: 'bills'),
+                  onOpenCategoryHistory: (categoryId, month) => select(
+                    1,
+                    categoryId: categoryId,
+                    month: month,
                   ),
                 ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: switch (_index) {
-            1 => LedgerScreen(
-              key: const ValueKey('history'),
-              auth: widget.auth,
-              view: LedgerView.history,
+              },
             ),
-            2 => ReviewScreen(auth: widget.auth),
-            3 => LedgerScreen(
-              key: const ValueKey('accounts'),
-              auth: widget.auth,
-              view: LedgerView.accounts,
-            ),
-            _ => HomeScreen(auth: widget.auth, financeOverview: true),
-          },
+          ],
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 /// Beranda's window into Daftar: what is still to buy, with Tunas in its bakul.

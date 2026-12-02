@@ -199,10 +199,23 @@ class FakeBackend {
   Map<String, dynamic>? lastTransferBody;
   Map<String, dynamic>? lastAccountBody;
   Map<String, dynamic>? lastValuationBody;
+  Map<String, dynamic>? lastCorrectionBody;
   Map<String, dynamic>? lastReversalBody;
   final List<Map<String, dynamic>> createdAccounts = [];
   final List<Map<String, dynamic>> createdBalances = [];
   final List<Map<String, dynamic>> recordedValuations = [];
+  final List<Map<String, dynamic>> debtsList = [];
+  Map<String, dynamic>? lastDebtPaymentBody;
+  final List<Map<String, dynamic>> customCategories = [];
+  String? lastTransactionsQueryAccountId;
+  String? lastTransactionsQueryType;
+  String? lastTransactionsQuerySearch;
+  Map<String, dynamic>? lastBulkConfirmBody;
+  Map<String, dynamic>? lastBulkActionBody;
+  Map<String, dynamic>? lastBulkEditBody;
+  String? deletedAccountId;
+  String? deletedCategoryId;
+  String? reassignedCategoryId;
   int transactionListCalls = 0;
   String? lastTrendCurrency;
   final List<String> transactionKeys = [];
@@ -216,6 +229,20 @@ class FakeBackend {
   String? confirmIdempotencyKey;
   Map<String, dynamic>? lastConfirmBody;
   String? rejectedCandidateId;
+  Map<String, dynamic>? lastTransactionUpdateBody;
+  String? lastTransactionsQueryMonth;
+  final List<Map<String, dynamic>> billsList = [];
+  final List<Map<String, dynamic>> candidateRulesList = [];
+  Map<String, dynamic> cashflowOverride = {
+    'month': '2026-12',
+    'currency': 'IDR',
+    'minor_unit': 0,
+    'income_atomic': 12000000,
+    'expense_atomic': 4500000,
+    'net_atomic': 7500000,
+    'debt_paid_atomic': 0,
+    'savings_rate_bps': 6250,
+  };
 
   /// In-memory household lists, shaped like `src/backend/app/routers/lists.py`.
   final List<Map<String, dynamic>> lists = [];
@@ -316,8 +343,119 @@ class FakeBackend {
       if (body.containsKey(key)) item[key] = body[key];
     }
     if (body['checked'] != null) {
+      final wasChecked = item['checked'] == true;
+      final checked = body['checked'] == true;
+      final clientId = 'list-item-${item['id']}';
+      if (list['kind'] == 'checklist' && checked != wasChecked) {
+        if (checked) {
+          if (!pantry.any((entry) => entry['client_id'] == clientId)) {
+            pantry.add({
+              'id': 'pantry-${++_pantrySeq}',
+              'client_id': clientId,
+              'name': item['text'],
+              'quantity': item['quantity'],
+              'storage': 'fridge',
+              'stored_on': pantryToday,
+              'use_by': null,
+              'note': item['note'],
+              'added_by': signedInName,
+              'created_at': '2026-10-30T10:00:00Z',
+            });
+          }
+        } else {
+          pantry.removeWhere((entry) => entry['client_id'] == clientId);
+        }
+      }
       item['checked'] = body['checked'];
       item['checked_by'] = body['checked'] == true ? signedInName : null;
+    }
+    return _json(item, 200);
+  }
+
+  /// In-memory pantry, shaped like the backend's `/pantry` routes.
+  final List<Map<String, dynamic>> pantry = [];
+  int _pantrySeq = 0;
+  Map<String, dynamic>? lastIdeasBody;
+  List<String>? lastConsumed;
+  Map<String, dynamic>? latestSuggestion;
+
+  /// What POST /pantry/ideas answers with; null answers 503 like a server
+  /// with no recipe model configured.
+  Map<String, dynamic>? Function(Map<String, dynamic> body)? ideasReply;
+
+  /// "Today" for items stored without an explicit date.
+  String pantryToday = '2026-10-30';
+
+  http.Response? _pantryRoute(String method, String path, String rawBody) {
+    final parts = path.split('/pantry').last.split('/')
+      ..removeWhere((p) => p.isEmpty);
+    final body = rawBody.isEmpty
+        ? <String, dynamic>{}
+        : jsonDecode(rawBody) as Map<String, dynamic>;
+    List<Map<String, dynamic>> sorted() => [...pantry]
+      ..sort((a, b) => (a['stored_on'] as String).compareTo(b['stored_on']));
+    if (parts.isEmpty && method == 'GET') {
+      return _json({'items': sorted()}, 200);
+    }
+    if (parts.isEmpty && method == 'POST') {
+      final replay = pantry
+          .where((p) => p['client_id'] == body['client_id'])
+          .firstOrNull;
+      if (replay != null) return _json(replay, 201);
+      if (pantry.length >= 500) {
+        return _error(422, 'pantry_limit', 'Too many items');
+      }
+      final item = <String, dynamic>{
+        'id': 'pantry-${++_pantrySeq}',
+        'client_id': body['client_id'],
+        'name': (body['name'] as String).trim(),
+        'quantity': body['quantity'],
+        'storage': body['storage'] ?? 'fridge',
+        'stored_on': body['stored_on'] ?? pantryToday,
+        'use_by': body['use_by'],
+        'note': body['note'],
+        'added_by': signedInName,
+        'created_at': '2026-10-10T10:00:00Z',
+      };
+      pantry.add(item);
+      return _json(item, 201);
+    }
+    if (parts.first == 'consume') {
+      final ids = (body['item_ids'] as List).cast<String>();
+      lastConsumed = ids;
+      pantry.removeWhere((p) => ids.contains(p['id']));
+      return _json({'items': sorted()}, 200);
+    }
+    if (parts.first == 'ideas') {
+      if (parts.length > 1 && parts[1] == 'latest') {
+        return _json({'suggestion': latestSuggestion}, 200);
+      }
+      if (pantry.isEmpty) return _error(422, 'pantry_empty', 'Empty');
+      lastIdeasBody = body;
+      final reply = ideasReply?.call(body);
+      if (reply == null) {
+        return _error(503, 'recipe_service_unavailable', 'Not configured');
+      }
+      latestSuggestion = reply;
+      return _json(reply, 201);
+    }
+    final item = pantry.where((p) => p['id'] == parts.first).firstOrNull;
+    if (item == null) {
+      return _error(404, 'pantry_item_not_found', 'Gone');
+    }
+    if (method == 'DELETE') {
+      pantry.remove(item);
+      return http.Response('', 204);
+    }
+    for (final key in [
+      'name',
+      'quantity',
+      'storage',
+      'stored_on',
+      'use_by',
+      'note',
+    ]) {
+      if (body.containsKey(key)) item[key] = body[key];
     }
     return _json(item, 200);
   }
@@ -366,6 +504,11 @@ class FakeBackend {
 
     if (path.contains('/api/v1/lists')) {
       final response = _lists(method, path, request.body);
+      if (response != null) return response;
+    }
+
+    if (path.contains('/api/v1/pantry')) {
+      final response = _pantryRoute(method, path, request.body);
       if (response != null) return response;
     }
 
@@ -444,6 +587,41 @@ class FakeBackend {
       return _json([...accountList, ...createdAccounts], 200);
     }
 
+    if (path.contains('/accounts/') &&
+        !path.endsWith('/correct') &&
+        !path.endsWith('/valuations') &&
+        method == 'PATCH') {
+      final accountId = path.split('/').last;
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final all = [...accountList, ...createdAccounts];
+      final target = all.firstWhere(
+        (a) => a['id'] == accountId,
+        orElse: () => {
+          'id': accountId,
+          'name': body['name'] ?? 'Akun',
+          'kind': 'bank',
+          'currency': 'IDR',
+          'visibility': 'household',
+          'minor_unit': 0,
+        },
+      );
+      if (body['name'] != null) target['name'] = body['name'];
+      if (body['status'] != null) target['status'] = body['status'];
+      if (body['is_pinned'] != null) target['is_pinned'] = body['is_pinned'];
+      if (body['clear_owner_label'] == true) {
+        target['owner_label'] = null;
+      } else if (body.containsKey('owner_label')) {
+        target['owner_label'] = body['owner_label'];
+      }
+      return _json(target, 200);
+    }
+
+    if (path.contains('/accounts/') && method == 'DELETE') {
+      final accountId = path.split('/').last;
+      deletedAccountId = accountId;
+      return _json({'account_id': accountId, 'action': 'deleted'}, 200);
+    }
+
     if (path.endsWith('/accounts') && method == 'POST') {
       lastAccountBody = jsonDecode(request.body) as Map<String, dynamic>;
       final currency = lastAccountBody!['currency'] as String;
@@ -478,28 +656,134 @@ class FakeBackend {
           'name': 'General expense',
           'category_type': 'expense',
           'budget_atomic': null,
+          'transaction_count': 0,
         },
         {
           'id': 'ffffffff-ffff-ffff-ffff-ffffffffffff',
           'name': 'General income',
           'category_type': 'income',
           'budget_atomic': null,
+          'transaction_count': 0,
         },
+        ...customCategories,
       ], 200);
     }
     if (path.endsWith('/dashboard/categories') && method == 'GET') {
+      final month = request.url.queryParameters['month'] ?? '2026-12';
       return _json({
-        'month': '2026-08',
+        'month': month,
         'currency': 'IDR',
         'minor_unit': 0,
         'items': [],
       }, 200);
     }
-    if (path.endsWith('/categories') && method == 'POST') {
+    if (path.endsWith('/dashboard/cashflow') && method == 'GET') {
+      final month = request.url.queryParameters['month'] ?? '2026-12';
+      return _json({...cashflowOverride, 'month': month}, 200);
+    }
+    if (path.endsWith('/candidates/rules') && method == 'GET') {
+      return _json(candidateRulesList, 200);
+    }
+    if (path.contains('/candidates/rules/') && method == 'DELETE') {
+      final id = path.split('/').last;
+      candidateRulesList.removeWhere((r) => r['id'] == id);
+      return http.Response('', 204);
+    }
+    if (path.endsWith('/bills') && method == 'GET') {
+      final month = request.url.queryParameters['month'] ?? '2026-12';
+      var totalDue = 0;
+      var totalPaid = 0;
+      var remaining = 0;
+      var unpaidCount = 0;
+      for (final b in billsList) {
+        final amt = b['amount_atomic'] as int? ?? 0;
+        totalDue += amt;
+        if (b['is_paid'] == true) {
+          totalPaid += amt;
+        } else {
+          remaining += amt;
+          unpaidCount++;
+        }
+      }
       return _json({
-        'id': 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-        ...jsonDecode(request.body) as Map<String, dynamic>,
-      }, 201);
+        'month': month,
+        'currency': 'IDR',
+        'minor_unit': 0,
+        'total_due_atomic': totalDue,
+        'total_paid_atomic': totalPaid,
+        'remaining_atomic': remaining,
+        'unpaid_count': unpaidCount,
+        'items': billsList,
+      }, 200);
+    }
+    if (path.endsWith('/bills') && method == 'POST') {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final created = <String, dynamic>{
+        'id': 'bill-${billsList.length + 1}',
+        'name': body['name'],
+        'amount_atomic': body['amount_atomic'],
+        'currency': body['currency'] ?? 'IDR',
+        'minor_unit': 0,
+        'due_day': body['due_day'],
+        'due_date': '2026-12-${body['due_day'].toString().padLeft(2, '0')}',
+        'days_until_due': 2,
+        'is_overdue': false,
+        'is_paid': false,
+        'period_month': '2026-12',
+        'account_id': body['account_id'],
+        'category_id': body['category_id'],
+        'debt_id': body['debt_id'],
+        'remind_days_before': body['remind_days_before'] ?? 2,
+        'is_active': true,
+        'note': body['note'],
+      };
+      billsList.add(created);
+      return _json(created, 201);
+    }
+    if (path.contains('/bills/') && path.endsWith('/pay') && method == 'POST') {
+      final parts = path.split('/');
+      final billId = parts[parts.length - 2];
+      final bill = billsList.firstWhere((b) => b['id'] == billId);
+      bill['is_paid'] = true;
+      bill['paid_at'] = DateTime.now().toUtc().toIso8601String();
+      bill['paid_amount_atomic'] = bill['amount_atomic'];
+      return _json(bill, 200);
+    }
+    if (path.contains('/bills/') &&
+        path.endsWith('/pay') &&
+        method == 'DELETE') {
+      final parts = path.split('/');
+      final billId = parts[parts.length - 2];
+      final bill = billsList.firstWhere((b) => b['id'] == billId);
+      bill['is_paid'] = false;
+      bill['paid_at'] = null;
+      bill['paid_amount_atomic'] = null;
+      return _json(bill, 200);
+    }
+    if (path.contains('/bills/') && method == 'DELETE') {
+      final billId = path.split('/').last;
+      billsList.removeWhere((b) => b['id'] == billId);
+      return http.Response('', 204);
+    }
+    if (path.endsWith('/receipts/parse') && method == 'POST') {
+      return _json({
+        'amount_atomic': 45000,
+        'currency': 'IDR',
+        'description': 'Kopi Kenangan',
+        'transaction_type': 'expense',
+        'confidence': 'high',
+        'notes': 'QRIS BCA',
+      }, 200);
+    }
+    if (path.endsWith('/categories') && method == 'POST') {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final created = {
+        'id': 'cat-${customCategories.length + 1}',
+        ...body,
+        'transaction_count': 0,
+      };
+      customCategories.add(created);
+      return _json(created, 201);
     }
     if (path.contains('/categories/') &&
         path.endsWith('/budget') &&
@@ -511,23 +795,200 @@ class FakeBackend {
         ...jsonDecode(request.body) as Map<String, dynamic>,
       }, 200);
     }
+    if (path.contains('/categories/') && method == 'PATCH') {
+      final id = path.split('/').last;
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      return _json({
+        'id': id,
+        'name': body['name'] ?? 'Kategori',
+        'category_type': 'expense',
+        'budget_atomic': body['budget_atomic'],
+        'transaction_count': 0,
+      }, 200);
+    }
+    if (path.contains('/categories/') && method == 'DELETE') {
+      final id = path.split('/').last;
+      deletedCategoryId = id;
+      reassignedCategoryId = request.url.queryParameters['reassign_to'];
+      customCategories.removeWhere((c) => c['id'] == id);
+      return _json({
+        'category_id': id,
+        'reassigned_to': reassignedCategoryId,
+        'reassigned_count': reassignedCategoryId == null ? 0 : 1,
+      }, 200);
+    }
+    if (path.endsWith('/transactions/export') && method == 'GET') {
+      return http.Response(
+        'Tanggal,Jenis,Keterangan,Akun,Akun Tujuan,Kategori,Nominal,Mata Uang\n',
+        200,
+        headers: {'content-type': 'text/csv; charset=utf-8'},
+      );
+    }
+    if (path.contains('/transactions/') &&
+        !path.endsWith('/reverse') &&
+        method == 'PATCH') {
+      final txId = path.split('/').last;
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      lastTransactionUpdateBody = body;
+      final tx = transactionHistory.firstWhere(
+        (t) => t['id'] == txId,
+        orElse: () => transactionHistory.first,
+      );
+      if (body['description'] != null) tx['description'] = body['description'];
+      if (body['amount_atomic'] != null) {
+        tx['amount_atomic'] = body['amount_atomic'];
+      }
+      if (body['category_id'] != null) tx['category_id'] = body['category_id'];
+      if (body['account_id'] != null) tx['account_id'] = body['account_id'];
+      return _json(tx, 200);
+    }
     if (path.endsWith('/transactions') && method == 'GET') {
       transactionListCalls++;
+      lastTransactionsQueryAccountId =
+          request.url.queryParameters['account_id'];
+      lastTransactionsQueryType =
+          request.url.queryParameters['transaction_type'];
+      lastTransactionsQuerySearch = request.url.queryParameters['q'];
+      lastTransactionsQueryMonth = request.url.queryParameters['month'];
+      final source = request.url.queryParameters.containsKey('cursor')
+          ? laterTransactionHistory
+          : transactionHistory;
+      var filtered = [...source];
+      if (lastTransactionsQueryAccountId != null) {
+        filtered = filtered
+            .where(
+              (t) =>
+                  t['account_id'] == lastTransactionsQueryAccountId ||
+                  t['destination_account_id'] == lastTransactionsQueryAccountId,
+            )
+            .toList();
+      }
+      if (lastTransactionsQuerySearch != null &&
+          lastTransactionsQuerySearch!.isNotEmpty) {
+        final q = lastTransactionsQuerySearch!.toLowerCase();
+        filtered = filtered
+            .where(
+              (t) => (t['description'] as String).toLowerCase().contains(q),
+            )
+            .toList();
+      }
+      var sumIn = 0;
+      var sumOut = 0;
+      for (final t in filtered) {
+        final amt = t['amount_atomic'] as int? ?? 0;
+        if (t['direction'] == 'out') {
+          sumOut += amt;
+        } else {
+          sumIn += amt;
+        }
+      }
       return _json({
-        'items': request.url.queryParameters.containsKey('cursor')
-            ? laterTransactionHistory
-            : transactionHistory,
+        'items': filtered,
         'next_cursor':
             request.url.queryParameters.containsKey('cursor') ||
-                laterTransactionHistory.isEmpty
+                laterTransactionHistory.isEmpty ||
+                lastTransactionsQueryAccountId != null
             ? null
             : 'older-page',
+        'summary': {
+          'income_by_currency': {'IDR': sumIn},
+          'expense_by_currency': {'IDR': sumOut},
+          'net_by_currency': {'IDR': sumIn - sumOut},
+          'total_count': filtered.length,
+        },
       }, 200);
+    }
+
+    if (path.endsWith('/debts') && method == 'GET') {
+      final payable = <String, int>{};
+      final receivable = <String, int>{};
+      for (final d in debtsList) {
+        if (d['status'] != 'active') continue;
+        final cur = d['currency'] as String? ?? 'IDR';
+        final rem = d['remaining_atomic'] as int? ?? 0;
+        if (d['direction'] == 'payable') {
+          payable[cur] = (payable[cur] ?? 0) + rem;
+        } else {
+          receivable[cur] = (receivable[cur] ?? 0) + rem;
+        }
+      }
+      return _json({
+        'items': debtsList,
+        'payable_by_currency': payable,
+        'receivable_by_currency': receivable,
+      }, 200);
+    }
+    if (path.endsWith('/debts') && method == 'POST') {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final created = {
+        'id': 'debt-${debtsList.length + 1}',
+        'name': body['name'],
+        'counterparty': body['counterparty'],
+        'direction': body['direction'] ?? 'payable',
+        'principal_atomic': body['principal_atomic'],
+        'paid_atomic': 0,
+        'remaining_atomic': body['principal_atomic'],
+        'currency': body['currency'] ?? 'IDR',
+        'minor_unit': body['minor_unit'] ?? 0,
+        'started_at':
+            body['started_at'] ?? DateTime.now().toUtc().toIso8601String(),
+        'due_at': body['due_at'],
+        'note': body['note'],
+        'status': 'active',
+        'payment_count': 0,
+        'payments': <Map<String, dynamic>>[],
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      debtsList.add(created);
+      return _json(created, 201);
+    }
+    if (path.contains('/debts/') &&
+        path.endsWith('/payments') &&
+        method == 'POST') {
+      final parts = path.split('/');
+      final debtId = parts[parts.length - 2];
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final debt = debtsList.firstWhere((d) => d['id'] == debtId);
+      lastDebtPaymentBody = body;
+      final amt = body['amount_atomic'] as int? ?? 1000000;
+      final payments = (debt['payments'] as List).cast<Map<String, dynamic>>();
+      payments.add({
+        'id': 'pay-${payments.length + 1}',
+        'debt_id': debtId,
+        'amount_atomic': amt,
+        'currency': debt['currency'],
+        'minor_unit': debt['minor_unit'],
+        'occurred_at':
+            body['occurred_at'] ?? DateTime.now().toUtc().toIso8601String(),
+        'note': body['note'],
+        'ledger_transaction_id': body['ledger_transaction_id'],
+        'account_name': body['account_id'] == null ? null : 'Jago (Azhar)',
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      debt['paid_atomic'] = (debt['paid_atomic'] as int) + amt;
+      final rem =
+          (debt['principal_atomic'] as int) - (debt['paid_atomic'] as int);
+      debt['remaining_atomic'] = rem < 0 ? 0 : rem;
+      debt['payment_count'] = payments.length;
+      if (debt['remaining_atomic'] == 0) debt['status'] = 'settled';
+      return _json(debt, 201);
+    }
+    if (path.contains('/debts/') && method == 'GET') {
+      final debtId = path.split('/').last;
+      final debt = debtsList.firstWhere((d) => d['id'] == debtId);
+      return _json(debt, 200);
+    }
+    if (path.contains('/debts/') && method == 'DELETE') {
+      final debtId = path.split('/').last;
+      debtsList.removeWhere((d) => d['id'] == debtId);
+      return http.Response('', 204);
     }
 
     if (path.contains('/accounts/') &&
         path.endsWith('/correct') &&
         method == 'POST') {
+      lastCorrectionBody = jsonDecode(request.body) as Map<String, dynamic>;
       return _json({
         'id': 'dddddddd-dddd-dddd-dddd-dddddddddddd',
         'transaction_type': 'adjustment',
@@ -792,6 +1253,49 @@ class FakeBackend {
         }, 422);
       }
       return _json({'candidate_id': confirmedCandidateId}, 200);
+    }
+
+    if (path.endsWith('/candidates/bulk-confirm') && method == 'POST') {
+      lastBulkConfirmBody = jsonDecode(request.body) as Map<String, dynamic>;
+      final items = (lastBulkConfirmBody!['items'] as List)
+          .cast<Map<String, dynamic>>();
+      final confirmed = <Map<String, dynamic>>[];
+      for (final item in items) {
+        confirmedCandidateId = item['candidate_id'] as String;
+        lastConfirmBody = item;
+        confirmed.add({
+          'candidate_id': item['candidate_id'],
+          'candidate_state': 'confirmed',
+          'transaction_id': 'tx-bulk-${confirmed.length}',
+          'replayed': false,
+        });
+      }
+      return _json({'confirmed': confirmed, 'failed': <Object>[]}, 200);
+    }
+
+    if (path.endsWith('/candidates/bulk-action') && method == 'POST') {
+      lastBulkActionBody = jsonDecode(request.body) as Map<String, dynamic>;
+      final items = (lastBulkActionBody!['items'] as List)
+          .cast<Map<String, dynamic>>();
+      final ids = [for (final item in items) item['candidate_id'] as String];
+      if (ids.isNotEmpty && lastBulkActionBody!['action'] == 'reject') {
+        rejectedCandidateId = ids.first;
+      }
+      return _json({'updated_ids': ids, 'failed': <Object>[]}, 200);
+    }
+
+    if (path.endsWith('/candidates/bulk-edit') && method == 'POST') {
+      lastBulkEditBody = jsonDecode(request.body) as Map<String, dynamic>;
+      final items = (lastBulkEditBody!['items'] as List)
+          .cast<Map<String, dynamic>>();
+      return _json({
+        'updated_ids': [for (final item in items) item['candidate_id']],
+        'failed': <Object>[],
+      }, 200);
+    }
+
+    if (path.contains('/candidates/') && path.endsWith('/duplicate')) {
+      return _json({'id': _inviteIdIn(path)}, 200);
     }
 
     if (path.contains('/candidates/') && path.endsWith('/reject')) {

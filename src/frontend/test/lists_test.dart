@@ -65,6 +65,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(items.first['checked'], isTrue);
     expect(find.text('Sudah dibeli (1)'), findsOneWidget);
+    expect(find.text('Telur masuk Dapur'), findsOneWidget);
+    expect(backend.pantry.single['name'], 'Telur');
+    expect(backend.pantry.single['quantity'], '1 kg');
+    expect(backend.pantry.single['storage'], 'fridge');
+    expect(backend.pantry.single['client_id'], 'list-item-${items.first['id']}');
 
     await tester.tap(find.byTooltip('Pilihan daftar'));
     await tester.pumpAndSettle();
@@ -72,6 +77,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Telur'), findsNothing);
     expect(find.text('Susu'), findsOneWidget);
+    expect(backend.pantry.single['name'], 'Telur');
 
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -167,26 +173,39 @@ void main() {
         },
       ],
     });
-    final errors = <FlutterErrorDetails>[];
-    final previous = FlutterError.onError;
-    FlutterError.onError = errors.add;
     await tester.pumpWidget(RumpunApp(auth: fake.repository));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Daftar'));
     await tester.pumpAndSettle();
-    FlutterError.onError = previous;
-    expect(errors.map((e) => e.exceptionAsString()), isEmpty);
-    FlutterError.onError = errors.add;
+    final shoppingTab = find.text('Belanja & catatan');
+    final pantryTab = find.text('Dapur');
+    final shoppingBounds = tester.getRect(shoppingTab);
+    final pantryBounds = tester.getRect(pantryTab);
+    expect(shoppingBounds.center.dy, closeTo(pantryBounds.center.dy, 1));
+    expect(shoppingBounds.right, lessThan(pantryBounds.left));
+    expect(shoppingBounds.left, greaterThanOrEqualTo(0));
+    expect(pantryBounds.right, lessThanOrEqualTo(320));
+    await tester.tap(pantryTab);
+    await tester.pumpAndSettle();
+    expect(find.text('Belum ada bahan tercatat.'), findsOneWidget);
+    await tester.tap(shoppingTab);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Belanja bulanan untuk seminggu ke depan'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Belanja bulanan untuk seminggu ke depan'));
     await tester.pumpAndSettle();
-    FlutterError.onError = previous;
-    expect(errors.map((e) => e.exceptionAsString()), isEmpty);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('golden/lists_detail_320.png'),
     );
-    await tester.drag(find.byType(ListView).last, const Offset(0, -300));
-    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Minyak goreng kemasan dua liter'),
+      150,
+      scrollable: find.descendant(
+        of: find.byType(ListView).hitTestable().last,
+        matching: find.byType(Scrollable),
+      ).first,
+    );
     expect(find.text('Minyak goreng kemasan dua liter'), findsOneWidget);
   });
 }

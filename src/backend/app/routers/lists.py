@@ -13,6 +13,8 @@ from app.errors import ApiError
 from app.list_models import HouseholdList, ListItem, ListPreference
 from app.list_notifications import queue_item_added
 from app.models import MembershipRole, User, utcnow
+from app.pantry_models import PantryItem
+from app.routers.pantry import MAX_PANTRY_ITEMS, pantry_count, today_utc
 from app.security import AuthContext, get_auth_context
 
 router = APIRouter(prefix="/lists", tags=["lists"])
@@ -317,7 +319,7 @@ def edit_list(
 @router.delete("/{list_id}", status_code=204)
 def delete_list(list_id: uuid.UUID, auth: Auth, db: Session = Depends(get_db)) -> None:
     _writer(auth)
-    item_list = _owned(db, auth, list_id)
+    item_list = _owned(db, auth, list_id, lock=True)
     for item in db.scalars(select(ListItem).where(ListItem.list_id == item_list.id)):
         db.delete(item)
     db.delete(item_list)
@@ -376,7 +378,7 @@ def edit_item(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _writer(auth)
-    item_list = _owned(db, auth, list_id)
+    item_list = _owned(db, auth, list_id, lock=True)
     item = _item(db, item_list, item_id)
     fields = payload.model_fields_set
     if "text" in fields and payload.text is not None:
@@ -386,11 +388,39 @@ def edit_item(
     if "note" in fields:
         item.note = payload.note
     if payload.checked is not None and payload.checked != item.checked:
+        pantry = db.scalar(
+            select(PantryItem).where(
+                PantryItem.household_id == auth.household.id,
+                PantryItem.client_id == f"list-item-{item.id}",
+            )
+        )
+        if payload.checked and pantry is None:
+            if pantry_count(db, auth.household.id) >= MAX_PANTRY_ITEMS:
+                db.rollback()
+                raise ApiError(422, "pantry_limit", "Remove used items before adding more")
+            db.add(
+                PantryItem(
+                    household_id=auth.household.id,
+                    client_id=f"list-item-{item.id}",
+                    name=item.text[:120],
+                    quantity=item.quantity,
+                    storage="fridge",
+                    stored_on=today_utc(),
+                    note=item.note,
+                    added_by=auth.user.id,
+                )
+            )
+        elif not payload.checked and pantry is not None:
+            db.delete(pantry)
         item.checked = payload.checked
         item.checked_by = auth.user.id if payload.checked else None
         item.checked_at = utcnow() if payload.checked else None
     item_list.updated_at = utcnow()
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise ApiError(409, "pantry_item_retry", "Item is being saved; retry") from error
     return _item_json(item, _names(db, {item.added_by, item.checked_by}))
 
 
@@ -399,7 +429,7 @@ def delete_item(
     list_id: uuid.UUID, item_id: uuid.UUID, auth: Auth, db: Session = Depends(get_db)
 ) -> None:
     _writer(auth)
-    item_list = _owned(db, auth, list_id)
+    item_list = _owned(db, auth, list_id, lock=True)
     db.delete(_item(db, item_list, item_id))
     item_list.updated_at = utcnow()
     db.commit()
@@ -408,7 +438,7 @@ def delete_item(
 @router.post("/{list_id}/clear-checked")
 def clear_checked(list_id: uuid.UUID, auth: Auth, db: Session = Depends(get_db)) -> dict[str, Any]:
     _writer(auth)
-    item_list = _owned(db, auth, list_id)
+    item_list = _owned(db, auth, list_id, lock=True)
     for item in db.scalars(
         select(ListItem).where(ListItem.list_id == item_list.id, ListItem.checked.is_(True))
     ):

@@ -295,6 +295,11 @@ class AuthRepository extends ChangeNotifier {
     required String accountId,
     String? categoryId,
     String? destinationAccountId,
+    String? description,
+    int? amountAtomic,
+    DateTime? occurredAt,
+    String? transactionType,
+    String? debtId,
   }) => _authed(
     (token) => _client.confirmCandidate(
       accessToken: token,
@@ -303,7 +308,20 @@ class AuthRepository extends ChangeNotifier {
       accountId: accountId,
       categoryId: categoryId,
       destinationAccountId: destinationAccountId,
+      description: description,
+      amountAtomic: amountAtomic,
+      occurredAt: occurredAt,
+      transactionType: transactionType,
+      debtId: debtId,
     ),
+  );
+
+  Future<List<CandidateRuleItem>> candidateRules() =>
+      _authed(_client.candidateRules);
+
+  Future<void> deleteCandidateRule(String ruleId) => _authed(
+    (token) =>
+        _client.deleteCandidateRule(accessToken: token, ruleId: ruleId),
   );
 
   Future<void> rejectCandidate(String id, int version) => _authed(
@@ -314,7 +332,80 @@ class AuthRepository extends ChangeNotifier {
     ),
   );
 
-  Future<List<LedgerAccount>> accounts() => _authed(_client.accounts);
+  Future<void> markDuplicateCandidate(String id, int version) => _authed(
+    (token) => _client.markDuplicateCandidate(
+      accessToken: token,
+      candidateId: id,
+      version: version,
+    ),
+  );
+
+  Future<CandidateBulkResult> bulkConfirmCandidates(
+    List<Map<String, dynamic>> items,
+  ) => _authed(
+    (token) => _client.bulkConfirmCandidates(accessToken: token, items: items),
+  );
+
+  Future<CandidateBulkResult> bulkActionCandidates(
+    String action,
+    List<Map<String, dynamic>> items,
+  ) => _authed(
+    (token) => _client.bulkActionCandidates(
+      accessToken: token,
+      action: action,
+      items: items,
+    ),
+  );
+
+  Future<CandidateBulkResult> bulkEditCandidates(
+    List<Map<String, dynamic>> items, {
+    String? accountId,
+    bool setAccount = false,
+    String? categoryId,
+    bool setCategory = false,
+    String? transactionType,
+    String? destinationAccountId,
+  }) => _authed(
+    (token) => _client.bulkEditCandidates(
+      accessToken: token,
+      items: items,
+      accountId: accountId,
+      setAccount: setAccount,
+      categoryId: categoryId,
+      setCategory: setCategory,
+      transactionType: transactionType,
+      destinationAccountId: destinationAccountId,
+    ),
+  );
+
+  Future<List<LedgerAccount>> accounts({bool includeArchived = false}) =>
+      _authed(
+        (token) => _client.accounts(token, includeArchived: includeArchived),
+      );
+
+  Future<LedgerAccount> updateAccount({
+    required String accountId,
+    String? name,
+    String? status,
+    bool? isPinned,
+    String? ownerLabel,
+    bool clearOwnerLabel = false,
+  }) => _authed(
+    (token) => _client.updateAccount(
+      accessToken: token,
+      accountId: accountId,
+      name: name,
+      status: status,
+      isPinned: isPinned,
+      ownerLabel: ownerLabel,
+      clearOwnerLabel: clearOwnerLabel,
+    ),
+  );
+
+  Future<AccountDeleteResult> deleteAccount(String accountId) => _authed(
+    (token) =>
+        _client.deleteAccount(accessToken: token, accountId: accountId),
+  );
 
   Future<LedgerAccount> createAccount({
     required String name,
@@ -322,6 +413,7 @@ class AuthRepository extends ChangeNotifier {
     required String currency,
     int? minorUnit,
     String? unit,
+    String? ownerLabel,
     String? idempotencyKey,
   }) => _authed(
     (token) => _client.createAccount(
@@ -331,6 +423,7 @@ class AuthRepository extends ChangeNotifier {
       currency: currency,
       minorUnit: minorUnit,
       unit: unit,
+      ownerLabel: ownerLabel,
       idempotencyKey: idempotencyKey,
     ),
   );
@@ -358,11 +451,296 @@ class AuthRepository extends ChangeNotifier {
       budgetAtomic: budgetAtomic,
     ),
   );
+
+  Future<SpendingCategory> updateCategory({
+    required String id,
+    String? name,
+    int? budgetAtomic,
+    bool updateBudget = false,
+  }) => _authed(
+    (token) => _client.updateCategory(
+      accessToken: token,
+      id: id,
+      name: name,
+      budgetAtomic: budgetAtomic,
+      updateBudget: updateBudget,
+    ),
+  );
+
+  Future<CategoryDeleteResult> deleteCategory({
+    required String id,
+    String? reassignTo,
+  }) => _authed(
+    (token) => _client.deleteCategory(
+      accessToken: token,
+      id: id,
+      reassignTo: reassignTo,
+    ),
+  );
+
   Future<MonthlySpending> monthlySpending({String? month}) =>
       _authed((token) => _client.monthlySpending(token, month: month));
 
-  Future<LedgerHistory> transactions({String? cursor}) =>
-      _authed((token) => _client.transactions(token, cursor: cursor));
+  Future<MonthlyCashflow> monthlyCashflow({String? month}) =>
+      _authed((token) => _client.monthlyCashflow(token, month: month));
+
+  Future<LedgerHistory> transactions({
+    String? cursor,
+    String? accountId,
+    String? categoryId,
+    String? transactionType,
+    String? query,
+    String? month,
+    int? limit,
+  }) => _authed(
+    (token) => _client.transactions(
+      token,
+      cursor: cursor,
+      accountId: accountId,
+      categoryId: categoryId,
+      transactionType: transactionType,
+      query: query,
+      month: month,
+      limit: limit,
+    ),
+  );
+
+  Future<LedgerEntry> updateTransaction({
+    required String transactionId,
+    String? description,
+    String? categoryId,
+    bool clearCategory = false,
+    DateTime? occurredAt,
+    int? amountAtomic,
+    String? accountId,
+  }) => _authed(
+    (token) => _client.updateTransaction(
+      accessToken: token,
+      transactionId: transactionId,
+      description: description,
+      categoryId: categoryId,
+      clearCategory: clearCategory,
+      occurredAt: occurredAt,
+      amountAtomic: amountAtomic,
+      accountId: accountId,
+    ),
+  );
+
+  Future<String> exportTransactionsCsv({
+    String? accountId,
+    String? categoryId,
+    String? transactionType,
+    String? query,
+    String? month,
+  }) => _authed(
+    (token) => _client.exportTransactionsCsv(
+      token,
+      accountId: accountId,
+      categoryId: categoryId,
+      transactionType: transactionType,
+      query: query,
+      month: month,
+    ),
+  );
+
+  Future<RecurringBillList> bills({String? month}) =>
+      _authed((token) => _client.bills(token, month: month));
+
+  Future<RecurringBillItem> createBill({
+    required String name,
+    required int amountAtomic,
+    required int dueDay,
+    String? currency,
+    String? categoryId,
+    String? accountId,
+    String? debtId,
+    int remindDaysBefore = 2,
+    String? note,
+  }) => _authed(
+    (token) => _client.createBill(
+      accessToken: token,
+      name: name,
+      amountAtomic: amountAtomic,
+      dueDay: dueDay,
+      currency: currency,
+      categoryId: categoryId,
+      accountId: accountId,
+      debtId: debtId,
+      remindDaysBefore: remindDaysBefore,
+      note: note,
+    ),
+  );
+
+  Future<RecurringBillItem> updateBill({
+    required String billId,
+    String? name,
+    int? amountAtomic,
+    int? dueDay,
+    String? categoryId,
+    bool clearCategory = false,
+    String? accountId,
+    bool clearAccount = false,
+    String? debtId,
+    bool clearDebt = false,
+    int? remindDaysBefore,
+    String? note,
+  }) => _authed(
+    (token) => _client.updateBill(
+      accessToken: token,
+      billId: billId,
+      name: name,
+      amountAtomic: amountAtomic,
+      dueDay: dueDay,
+      categoryId: categoryId,
+      clearCategory: clearCategory,
+      accountId: accountId,
+      clearAccount: clearAccount,
+      debtId: debtId,
+      clearDebt: clearDebt,
+      remindDaysBefore: remindDaysBefore,
+      note: note,
+    ),
+  );
+
+  Future<void> deleteBill(String billId) => _authed(
+    (token) => _client.deleteBill(accessToken: token, billId: billId),
+  );
+
+  Future<RecurringBillItem> payBill({
+    required String billId,
+    String? month,
+    int? amountAtomic,
+    String? accountId,
+    bool recordTransaction = true,
+  }) => _authed(
+    (token) => _client.payBill(
+      accessToken: token,
+      billId: billId,
+      month: month,
+      amountAtomic: amountAtomic,
+      accountId: accountId,
+      recordTransaction: recordTransaction,
+    ),
+  );
+
+  Future<RecurringBillItem> unpayBill({
+    required String billId,
+    String? month,
+  }) => _authed(
+    (token) =>
+        _client.unpayBill(accessToken: token, billId: billId, month: month),
+  );
+
+  Future<ParsedReceipt> parseReceipt({
+    required String imageBase64,
+    String mimeType = 'image/jpeg',
+    String? hint,
+  }) => _authed(
+    (token) => _client.parseReceipt(
+      accessToken: token,
+      imageBase64: imageBase64,
+      mimeType: mimeType,
+      hint: hint,
+    ),
+  );
+
+  Future<DebtList> debts({String? direction, String? status}) => _authed(
+    (token) => _client.debts(token, direction: direction, status: status),
+  );
+
+  Future<DebtItem> debtDetail(String debtId) =>
+      _authed((token) => _client.debtDetail(token, debtId));
+
+  Future<DebtItem> createDebt({
+    required String name,
+    required String counterparty,
+    required String direction,
+    required int principalAtomic,
+    String? currency,
+    int? minorUnit,
+    DateTime? startedAt,
+    DateTime? dueAt,
+    String? note,
+    String? accountId,
+    String? originTransactionId,
+    String? idempotencyKey,
+  }) => _authed(
+    (token) => _client.createDebt(
+      accessToken: token,
+      name: name,
+      counterparty: counterparty,
+      direction: direction,
+      principalAtomic: principalAtomic,
+      currency: currency,
+      minorUnit: minorUnit,
+      startedAt: startedAt,
+      dueAt: dueAt,
+      note: note,
+      accountId: accountId,
+      originTransactionId: originTransactionId,
+      idempotencyKey: idempotencyKey,
+    ),
+  );
+
+  Future<DebtItem> updateDebt({
+    required String debtId,
+    String? name,
+    String? counterparty,
+    int? principalAtomic,
+    DateTime? dueAt,
+    bool updateDueAt = false,
+    String? note,
+    bool updateNote = false,
+    String? status,
+  }) => _authed(
+    (token) => _client.updateDebt(
+      accessToken: token,
+      debtId: debtId,
+      name: name,
+      counterparty: counterparty,
+      principalAtomic: principalAtomic,
+      dueAt: dueAt,
+      updateDueAt: updateDueAt,
+      note: note,
+      updateNote: updateNote,
+      status: status,
+    ),
+  );
+
+  Future<void> deleteDebt(String debtId) =>
+      _authed((token) => _client.deleteDebt(accessToken: token, debtId: debtId));
+
+  Future<DebtItem> recordDebtPayment({
+    required String debtId,
+    int? amountAtomic,
+    DateTime? occurredAt,
+    String? note,
+    String? accountId,
+    String? ledgerTransactionId,
+    String? idempotencyKey,
+  }) => _authed(
+    (token) => _client.recordDebtPayment(
+      accessToken: token,
+      debtId: debtId,
+      amountAtomic: amountAtomic,
+      occurredAt: occurredAt,
+      note: note,
+      accountId: accountId,
+      ledgerTransactionId: ledgerTransactionId,
+      idempotencyKey: idempotencyKey,
+    ),
+  );
+
+  Future<DebtItem> deleteDebtPayment({
+    required String debtId,
+    required String paymentId,
+  }) => _authed(
+    (token) => _client.deleteDebtPayment(
+      accessToken: token,
+      debtId: debtId,
+      paymentId: paymentId,
+    ),
+  );
 
   Future<LedgerEntry> reverseTransaction({
     required String transactionId,
@@ -427,12 +805,14 @@ class AuthRepository extends ChangeNotifier {
   Future<LedgerEntry> correctBalance({
     required String accountId,
     required int balanceAtomic,
+    String? description,
     required String idempotencyKey,
   }) => _authed(
     (token) => _client.correctBalance(
       accessToken: token,
       accountId: accountId,
       balanceAtomic: balanceAtomic,
+      description: description,
       idempotencyKey: idempotencyKey,
     ),
   );
@@ -517,6 +897,21 @@ class AuthRepository extends ChangeNotifier {
     Map<String, dynamic>? body,
   }) =>
       _authed((token) => _client.listsRequest(method, path, token, body: body));
+
+  Future<Object?> pantryRequest(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    Duration? timeout,
+  }) => _authed(
+    (token) => _client.pantryRequest(
+      method,
+      path,
+      token,
+      body: body,
+      timeout: timeout,
+    ),
+  );
 
   Future<void> invite({required String email, required String role}) => _authed(
     (token) => _client.invite(accessToken: token, email: email, role: role),
