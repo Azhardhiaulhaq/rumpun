@@ -132,10 +132,7 @@ def parse_receipt_image(
             "Pemindai struk belum dikonfigurasi di server.",
         )
 
-    cat_lines = [
-        {"id": str(c.id), "name": c.name, "type": c.category_type}
-        for c in categories
-    ]
+    cat_lines = [{"id": str(c.id), "name": c.name, "type": c.category_type} for c in categories]
     acct_lines = [
         {"id": str(a.id), "name": a.name, "kind": a.kind.value, "currency": a.currency}
         for a in accounts
@@ -178,9 +175,7 @@ def parse_receipt_image(
         raw = _post(url, headers, body, timeout=min(settings.recipe_timeout_seconds, 45.0))
         content = raw["choices"][0]["message"]["content"]
         if isinstance(content, list):
-            content = "".join(
-                part.get("text", "") for part in content if isinstance(part, dict)
-            )
+            content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
         parsed = ParsedReceiptPayload.model_validate(_extract_json(str(content)))
     except ApiError:
         raise

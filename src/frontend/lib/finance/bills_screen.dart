@@ -69,7 +69,10 @@ class _BillsScreenState extends State<BillsScreen> {
     });
   }
 
-  Future<void> _openEditor(_BillsBundle bundle, {RecurringBillItem? existing}) async {
+  Future<void> _openEditor(
+    _BillsBundle bundle, {
+    RecurringBillItem? existing,
+  }) async {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -81,7 +84,9 @@ class _BillsScreenState extends State<BillsScreen> {
       builder: (context) => _BillFormSheet(
         repository: widget.repository,
         accounts: bundle.accounts.where((a) => !a.isArchived).toList(),
-        categories: bundle.categories.where((c) => c.type == 'expense').toList(),
+        categories: bundle.categories
+            .where((c) => c.type == 'expense')
+            .toList(),
         debts: bundle.debts.activeItems,
         existing: existing,
       ),
@@ -122,15 +127,15 @@ class _BillsScreenState extends State<BillsScreen> {
       }
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
       }
     } on NetworkException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
       }
     } finally {
       if (mounted) setState(() => _busyBillId = null);
@@ -146,15 +151,15 @@ class _BillsScreenState extends State<BillsScreen> {
       widget.onChanged?.call();
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
       }
     } on NetworkException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
       }
     } finally {
       if (mounted) setState(() => _busyBillId = null);
@@ -488,11 +493,7 @@ class _BillRowCard extends StatelessWidget {
                 ),
                 alignment: Alignment.center,
                 child: bill.isPaid
-                    ? const Icon(
-                        Icons.check,
-                        color: AppColors.forest,
-                        size: 22,
-                      )
+                    ? const Icon(Icons.check, color: AppColors.forest, size: 22)
                     : Text(
                         '${bill.dueDay}',
                         style: TextStyle(
@@ -558,10 +559,7 @@ class _BillRowCard extends StatelessWidget {
                   child: const Text('Bayar'),
                 )
               else if (bill.isPaid && onUnpay != null)
-                TextButton(
-                  onPressed: onUnpay,
-                  child: const Text('Batal'),
-                ),
+                TextButton(onPressed: onUnpay, child: const Text('Batal')),
             ],
           ),
         ),
@@ -663,7 +661,8 @@ class _BillFormSheetState extends State<_BillFormSheet> {
           amountAtomic: amt,
           dueDay: dueDay,
           accountId: _accountId,
-          clearAccount: _accountId == null && widget.existing!.accountId != null,
+          clearAccount:
+              _accountId == null && widget.existing!.accountId != null,
           categoryId: _debtId == null ? _categoryId : null,
           clearCategory:
               (_debtId != null || _categoryId == null) &&

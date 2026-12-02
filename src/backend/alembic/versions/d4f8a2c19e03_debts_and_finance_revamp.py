@@ -52,9 +52,7 @@ def upgrade() -> None:
         sa.CheckConstraint("principal_atomic > 0", name="debt_principal_positive"),
     )
     op.create_index("ix_debts_household_id", "debts", ["household_id"])
-    op.create_index(
-        "ix_debts_household_status", "debts", ["household_id", "status", "created_at"]
-    )
+    op.create_index("ix_debts_household_status", "debts", ["household_id", "status", "created_at"])
 
     op.create_table(
         "debt_payments",

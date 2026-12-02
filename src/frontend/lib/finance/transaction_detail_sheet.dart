@@ -64,11 +64,8 @@ class _TransactionDetailSheetState extends State<_TransactionDetailSheet> {
   String? _error;
 
   bool get _isEditable => widget.canWrite && widget.entry.type != 'reversal';
-  bool get _supportsCategory => const {
-    'expense',
-    'income',
-    'refund',
-  }.contains(widget.entry.type);
+  bool get _supportsCategory =>
+      const {'expense', 'income', 'refund'}.contains(widget.entry.type);
   bool get _canSwitchAccount =>
       widget.entry.type != 'transfer' && widget.entry.accountId != null;
   bool get _canLinkDebt =>
@@ -86,8 +83,9 @@ class _TransactionDetailSheetState extends State<_TransactionDetailSheet> {
     _amount = TextEditingController(
       text: _minorUnit == 0
           ? formatThousands(widget.entry.amount.atomic.toString())
-          : (widget.entry.amount.atomic / _pow10(_minorUnit))
-                .toStringAsFixed(_minorUnit),
+          : (widget.entry.amount.atomic / _pow10(_minorUnit)).toStringAsFixed(
+              _minorUnit,
+            ),
     );
     _occurredAt = widget.entry.occurredAt;
     _accountId = widget.entry.accountId;
@@ -375,7 +373,9 @@ class _TransactionDetailSheetState extends State<_TransactionDetailSheet> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        _isEditable ? 'Detail & ubah transaksi' : 'Detail transaksi',
+                        _isEditable
+                            ? 'Detail & ubah transaksi'
+                            : 'Detail transaksi',
                         style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -457,9 +457,7 @@ class _TransactionDetailSheetState extends State<_TransactionDetailSheet> {
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 subtitle: const Text('Tanggal transaksi'),
-                trailing: _isEditable
-                    ? const Icon(Icons.chevron_right)
-                    : null,
+                trailing: _isEditable ? const Icon(Icons.chevron_right) : null,
                 onTap: !_isEditable
                     ? null
                     : () async {

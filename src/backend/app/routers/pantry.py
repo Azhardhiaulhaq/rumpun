@@ -132,9 +132,10 @@ def pantry_item_json(item: PantryItem, users: dict[uuid.UUID, str]) -> dict[str,
 
 
 def pantry_count(db: Session, household_id: uuid.UUID) -> int:
-    return db.scalar(
-        select(func.count(PantryItem.id)).where(PantryItem.household_id == household_id)
-    ) or 0
+    return (
+        db.scalar(select(func.count(PantryItem.id)).where(PantryItem.household_id == household_id))
+        or 0
+    )
 
 
 def _items(db: Session, household_id: uuid.UUID) -> list[PantryItem]:

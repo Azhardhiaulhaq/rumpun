@@ -347,9 +347,7 @@ def queue_bill_reminders(db: Session) -> int:
 
     from app.finance_extras_models import RecurringBill, RecurringBillPayment
 
-    bills = db.scalars(
-        select(RecurringBill).where(RecurringBill.is_active.is_(True))
-    ).all()
+    bills = db.scalars(select(RecurringBill).where(RecurringBill.is_active.is_(True))).all()
     queued = 0
     for bill in bills:
         household = db.get(Household, bill.household_id)

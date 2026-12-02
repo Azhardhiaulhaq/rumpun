@@ -121,9 +121,7 @@ def _post(url: str, headers: dict[str, str], body: dict[str, Any], timeout: floa
     return response.json()
 
 
-def _user_message(
-    items: Sequence[PantryItem], note: str | None, servings: int, today: date
-) -> str:
+def _user_message(items: Sequence[PantryItem], note: str | None, servings: int, today: date) -> str:
     lines = [f"Hari ini {today.isoformat()}. Masak untuk {servings} orang.", "", "Isi dapur:"]
     for item in items:
         age = max((today - item.stored_on).days, 0)

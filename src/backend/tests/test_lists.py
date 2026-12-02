@@ -132,11 +132,14 @@ def test_viewer_can_read_but_not_change(client, auth_headers, partner, db):  # t
         client.get(f"/api/v1/lists/{created['id']}", headers=partner["headers"]).status_code == 200
     )
     assert _add(client, partner["headers"], created["id"], "x", "k").status_code == 403
-    assert client.patch(
-        f"/api/v1/lists/{created['id']}/items/{item['id']}",
-        headers=partner["headers"],
-        json={"checked": True},
-    ).status_code == 403
+    assert (
+        client.patch(
+            f"/api/v1/lists/{created['id']}/items/{item['id']}",
+            headers=partner["headers"],
+            json={"checked": True},
+        ).status_code
+        == 403
+    )
     assert client.get("/api/v1/pantry", headers=auth_headers).json()["items"] == []
 
 
@@ -268,11 +271,14 @@ def test_deleting_checked_row_keeps_pantry_item(client, auth_headers):  # type: 
 def test_deleting_checklist_keeps_pantry_item(client, auth_headers):  # type: ignore[no-untyped-def]
     created = _new(client, auth_headers)
     item = _add(client, auth_headers, created["id"], "Telur", "first").json()
-    assert client.patch(
-        f"/api/v1/lists/{created['id']}/items/{item['id']}",
-        headers=auth_headers,
-        json={"checked": True},
-    ).status_code == 200
+    assert (
+        client.patch(
+            f"/api/v1/lists/{created['id']}/items/{item['id']}",
+            headers=auth_headers,
+            json={"checked": True},
+        ).status_code
+        == 200
+    )
     pantry = client.get("/api/v1/pantry", headers=auth_headers).json()["items"]
     assert client.delete(f"/api/v1/lists/{created['id']}", headers=auth_headers).status_code == 204
     assert client.get("/api/v1/pantry", headers=auth_headers).json()["items"] == pantry

@@ -185,7 +185,9 @@ def test_checking_automatically_stores_purchases_and_unchecking_removes_them(  #
     assert len(bought) == 1
     pantry = bought[0]
     assert (pantry["name"], pantry["storage"], pantry["stored_on"]) == (
-        "Ikan kembung", "fridge", datetime.now(UTC).date().isoformat()
+        "Ikan kembung",
+        "fridge",
+        datetime.now(UTC).date().isoformat(),
     )
     assert pantry["quantity"] == "2 kg" and pantry["note"] == "yang segar"
     assert pantry["client_id"] == f"list-item-{item['id']}" and pantry["added_by"] == "Partner"
@@ -219,13 +221,16 @@ def test_checked_retry_after_pantry_removal_does_not_resurrect_purchase(  # type
     checked = client.patch(path, headers=auth_headers, json={"checked": True}).json()
     pantry = client.get("/api/v1/pantry", headers=auth_headers).json()["items"][0]
     if remove == "consume":
-        assert client.post(
-            "/api/v1/pantry/consume", headers=auth_headers, json={"item_ids": [pantry["id"]]}
-        ).status_code == 200
+        assert (
+            client.post(
+                "/api/v1/pantry/consume", headers=auth_headers, json={"item_ids": [pantry["id"]]}
+            ).status_code
+            == 200
+        )
     else:
-        assert client.delete(
-            f"/api/v1/pantry/{pantry['id']}", headers=auth_headers
-        ).status_code == 204
+        assert (
+            client.delete(f"/api/v1/pantry/{pantry['id']}", headers=auth_headers).status_code == 204
+        )
     assert client.patch(path, headers=auth_headers, json={"checked": True}).json() == checked
     assert client.get("/api/v1/pantry", headers=auth_headers).json()["items"] == []
     assert client.patch(path, headers=auth_headers, json={"checked": False}).status_code == 200

@@ -154,245 +154,246 @@ class _DebtsScreenState extends State<DebtsScreen> {
           child: FutureBuilder<DebtList>(
             future: _future,
             builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const DataStateView(
-            icon: Icons.handshake_outlined,
-            title: 'Memuat catatan utang',
-            message: 'Mengambil daftar utang dan piutang rumah tangga.',
-            loading: true,
-          );
-        }
-        if (snapshot.hasError) {
-          return DataStateView(
-            icon: Icons.cloud_off_outlined,
-            title: 'Utang belum dapat dimuat',
-            message: describeAuthError(snapshot.error!),
-            actionLabel: 'Coba lagi',
-            onAction: _reload,
-          );
-        }
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const DataStateView(
+                  icon: Icons.handshake_outlined,
+                  title: 'Memuat catatan utang',
+                  message: 'Mengambil daftar utang dan piutang rumah tangga.',
+                  loading: true,
+                );
+              }
+              if (snapshot.hasError) {
+                return DataStateView(
+                  icon: Icons.cloud_off_outlined,
+                  title: 'Utang belum dapat dimuat',
+                  message: describeAuthError(snapshot.error!),
+                  actionLabel: 'Coba lagi',
+                  onAction: _reload,
+                );
+              }
 
-        final data = snapshot.data!;
-        final payableTotal = Money(
-          atomic: data.payableByCurrency[baseCurrency] ?? 0,
-          currency: baseCurrency,
-          minorUnit: defaultMinorUnit(baseCurrency),
-        );
-        final receivableTotal = Money(
-          atomic: data.receivableByCurrency[baseCurrency] ?? 0,
-          currency: baseCurrency,
-          minorUnit: defaultMinorUnit(baseCurrency),
-        );
+              final data = snapshot.data!;
+              final payableTotal = Money(
+                atomic: data.payableByCurrency[baseCurrency] ?? 0,
+                currency: baseCurrency,
+                minorUnit: defaultMinorUnit(baseCurrency),
+              );
+              final receivableTotal = Money(
+                atomic: data.receivableByCurrency[baseCurrency] ?? 0,
+                currency: baseCurrency,
+                minorUnit: defaultMinorUnit(baseCurrency),
+              );
 
-        final filtered = data.items.where((d) {
-          return switch (_filter) {
-            'payable' => d.isPayable && !d.isSettled,
-            'receivable' => !d.isPayable && !d.isSettled,
-            'settled' => d.isSettled,
-            _ => true,
-          };
-        }).toList();
+              final filtered = data.items.where((d) {
+                return switch (_filter) {
+                  'payable' => d.isPayable && !d.isSettled,
+                  'receivable' => !d.isPayable && !d.isSettled,
+                  'settled' => d.isSettled,
+                  _ => true,
+                };
+              }).toList();
 
-        return RefreshIndicator(
-          color: AppColors.forest,
-          onRefresh: _reload,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
-            children: [
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: FinanceColors.sage,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+              return RefreshIndicator(
+                color: AppColors.forest,
+                onRefresh: _reload,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: FinanceColors.sage,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
                             children: [
-                              const Text(
-                                'Sisa utang',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.mutedInk,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Sisa utang',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.mutedInk,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      payableTotal.format(),
+                                      style: TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w700,
+                                        color: payableTotal.atomic > 0
+                                            ? AppColors.deepClay
+                                            : FinanceColors.slate,
+                                        fontFeatures: tabularNumbers,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                payableTotal.format(),
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w700,
-                                  color: payableTotal.atomic > 0
-                                      ? AppColors.deepClay
-                                      : FinanceColors.slate,
-                                  fontFeatures: tabularNumbers,
+                              Container(
+                                width: 1,
+                                height: 40,
+                                color: AppColors.hairline,
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Sisa piutang',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.mutedInk,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      receivableTotal.format(),
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.forest,
+                                        fontFeatures: tabularNumbers,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                        Container(
-                          width: 1,
-                          height: 40,
-                          color: AppColors.hairline,
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Sisa piutang',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.mutedInk,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                receivableTotal.format(),
-                                style: const TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.forest,
-                                  fontFeatures: tabularNumbers,
-                                ),
-                              ),
-                            ],
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Dicatat terpisah dari Total aset agar saldo tabungan tetap mudah dibaca.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.mutedInk,
+                              height: 1.4,
+                            ),
                           ),
+                          if (_canWrite) ...[
+                            const SizedBox(height: 14),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: FinanceColors.apricot,
+                                foregroundColor: AppColors.deepClay,
+                                minimumSize: const Size.fromHeight(48),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              onPressed: _openCreate,
+                              icon: const Icon(Icons.add, size: 20),
+                              label: const Text(
+                                'Tambah utang atau piutang',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final (value, label) in const [
+                            ('all', 'Semua'),
+                            ('payable', 'Utang saya'),
+                            ('receivable', 'Piutang'),
+                            ('settled', 'Lunas'),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: Text(label),
+                                selected: _filter == value,
+                                selectedColor: FinanceColors.sage,
+                                backgroundColor: AppColors.surface,
+                                side: BorderSide(
+                                  color: _filter == value
+                                      ? AppColors.forest
+                                      : AppColors.hairline,
+                                ),
+                                labelStyle: TextStyle(
+                                  color: _filter == value
+                                      ? AppColors.forest
+                                      : AppColors.ink,
+                                  fontWeight: _filter == value
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                                onSelected: (_) =>
+                                    setState(() => _filter = value),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (data.items.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(22),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: AppColors.hairline),
                         ),
+                        child: Column(
+                          children: [
+                            const Tunas(size: 84, mood: TunasMood.wave),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Belum ada catatan utang',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Catat cicilan rumah, pinjaman keluarga, atau piutang agar sisa pembayaran selalu terpantau.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: AppColors.mutedInk,
+                                fontSize: 13.5,
+                                height: 1.45,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (filtered.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppColors.hairline),
+                        ),
+                        child: const Text(
+                          'Tidak ada catatan untuk filter ini.',
+                          style: TextStyle(color: AppColors.mutedInk),
+                        ),
+                      )
+                    else
+                      for (final debt in filtered) ...[
+                        _DebtCard(debt: debt, onTap: () => _openDetail(debt)),
+                        const SizedBox(height: 12),
                       ],
-                    ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Dicatat terpisah dari Total aset agar saldo tabungan tetap mudah dibaca.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.mutedInk,
-                        height: 1.4,
-                      ),
-                    ),
-                    if (_canWrite) ...[
-                      const SizedBox(height: 14),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: FinanceColors.apricot,
-                          foregroundColor: AppColors.deepClay,
-                          minimumSize: const Size.fromHeight(48),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        onPressed: _openCreate,
-                        icon: const Icon(Icons.add, size: 20),
-                        label: const Text(
-                          'Tambah utang atau piutang',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
-              ),
-              const SizedBox(height: 14),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final (value, label) in const [
-                      ('all', 'Semua'),
-                      ('payable', 'Utang saya'),
-                      ('receivable', 'Piutang'),
-                      ('settled', 'Lunas'),
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(label),
-                          selected: _filter == value,
-                          selectedColor: FinanceColors.sage,
-                          backgroundColor: AppColors.surface,
-                          side: BorderSide(
-                            color: _filter == value
-                                ? AppColors.forest
-                                : AppColors.hairline,
-                          ),
-                          labelStyle: TextStyle(
-                            color: _filter == value
-                                ? AppColors.forest
-                                : AppColors.ink,
-                            fontWeight: _filter == value
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                          onSelected: (_) => setState(() => _filter = value),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (data.items.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: AppColors.hairline),
-                  ),
-                  child: Column(
-                    children: [
-                      const Tunas(size: 84, mood: TunasMood.wave),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Belum ada catatan utang',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Catat cicilan rumah, pinjaman keluarga, atau piutang agar sisa pembayaran selalu terpantau.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppColors.mutedInk,
-                          fontSize: 13.5,
-                          height: 1.45,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              else if (filtered.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.hairline),
-                  ),
-                  child: const Text(
-                    'Tidak ada catatan untuk filter ini.',
-                    style: TextStyle(color: AppColors.mutedInk),
-                  ),
-                )
-              else
-                for (final debt in filtered) ...[
-                  _DebtCard(debt: debt, onTap: () => _openDetail(debt)),
-                  const SizedBox(height: 12),
-                ],
-            ],
-          ),
-        );
-      },
+              );
+            },
           ),
         ),
       ],
@@ -439,24 +440,24 @@ class _DebtCard extends StatelessWidget {
                       color: debt.isSettled
                           ? FinanceColors.sage
                           : debt.isPayable
-                              ? FinanceColors.warmClaySurface
-                              : FinanceColors.sage,
+                          ? FinanceColors.warmClaySurface
+                          : FinanceColors.sage,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       debt.isSettled
                           ? 'Lunas'
                           : debt.isPayable
-                              ? 'Utang'
-                              : 'Piutang',
+                          ? 'Utang'
+                          : 'Piutang',
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
                         color: debt.isSettled
                             ? AppColors.forest
                             : debt.isPayable
-                                ? AppColors.deepClay
-                                : AppColors.forest,
+                            ? AppColors.deepClay
+                            : AppColors.forest,
                       ),
                     ),
                   ),
@@ -518,8 +519,8 @@ class _DebtCard extends StatelessWidget {
                           color: debt.isSettled
                               ? AppColors.forest
                               : debt.isPayable
-                                  ? AppColors.deepClay
-                                  : FinanceColors.slate,
+                              ? AppColors.deepClay
+                              : FinanceColors.slate,
                           fontFeatures: tabularNumbers,
                         ),
                       ),
@@ -536,8 +537,8 @@ class _DebtCard extends StatelessWidget {
                   color: debt.isSettled
                       ? AppColors.forest
                       : debt.isPayable
-                          ? AppColors.clay
-                          : AppColors.forest,
+                      ? AppColors.clay
+                      : AppColors.forest,
                   backgroundColor: AppColors.paper,
                 ),
               ),
@@ -633,9 +634,7 @@ class ActiveDebtsSummaryCard extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    active.length == 1
-                        ? 'Kelola'
-                        : '${active.length} catatan',
+                    active.length == 1 ? 'Kelola' : '${active.length} catatan',
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
@@ -715,11 +714,7 @@ class ActiveDebtsSummaryCard extends StatelessWidget {
 }
 
 class DebtDetailScreen extends StatefulWidget {
-  const DebtDetailScreen({
-    super.key,
-    required this.auth,
-    required this.debtId,
-  });
+  const DebtDetailScreen({super.key, required this.auth, required this.debtId});
 
   final AuthRepository auth;
   final String debtId;
@@ -907,9 +902,9 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
                                 children: [
                                   Text(
                                     debt.name,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .headlineMedium,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.headlineMedium,
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
@@ -944,8 +939,8 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
                             color: debt.isSettled
                                 ? AppColors.forest
                                 : debt.isPayable
-                                    ? AppColors.deepClay
-                                    : FinanceColors.slate,
+                                ? AppColors.deepClay
+                                : FinanceColors.slate,
                             fontFeatures: tabularNumbers,
                           ),
                         ),
@@ -1023,8 +1018,9 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
                               debt.isPayable
                                   ? 'Catat atau hubungkan cicilan'
                                   : 'Catat pelunasan diterima',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -1033,7 +1029,10 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
                               Expanded(
                                 child: OutlinedButton.icon(
                                   onPressed: () => _editDebt(debt),
-                                  icon: const Icon(Icons.edit_outlined, size: 18),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                  ),
                                   label: const Text('Ubah'),
                                 ),
                               ),
@@ -1044,8 +1043,10 @@ class _DebtDetailScreenState extends State<DebtDetailScreen> {
                                     foregroundColor: AppColors.deepClay,
                                   ),
                                   onPressed: () => _deleteDebt(debt),
-                                  icon:
-                                      const Icon(Icons.delete_outline, size: 18),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                  ),
                                   label: const Text('Hapus'),
                                 ),
                               ),
@@ -1189,7 +1190,9 @@ class _DebtFormSheetState extends State<DebtFormSheet> {
     super.initState();
     final e = widget.existing;
     _currency =
-        e?.principal.currency ?? widget.auth.session?.household?.baseCurrency ?? 'IDR';
+        e?.principal.currency ??
+        widget.auth.session?.household?.baseCurrency ??
+        'IDR';
     _direction = e?.direction ?? 'payable';
     _name = TextEditingController(text: e?.name ?? '');
     _counterparty = TextEditingController(text: e?.counterparty ?? '');
@@ -1314,16 +1317,19 @@ class _DebtFormSheetState extends State<DebtFormSheet> {
                       : 'Peminjam',
                   hintText: 'Contoh: Mas Faishal, Bank, Teman',
                 ),
-                validator: (v) =>
-                    (v ?? '').trim().isEmpty ? 'Tulis nama orang atau pihak.' : null,
+                validator: (v) => (v ?? '').trim().isEmpty
+                    ? 'Tulis nama orang atau pihak.'
+                    : null,
               ),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _principal,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters:
-                    _minorUnit == 0 ? const [ThousandsFormatter()] : null,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: _minorUnit == 0
+                    ? const [ThousandsFormatter()]
+                    : null,
                 decoration: InputDecoration(
                   labelText: 'Total pokok ($_currency)',
                   prefixText: '${_currency == 'IDR' ? 'Rp' : _currency} ',
@@ -1400,11 +1406,7 @@ class _DebtFormSheetState extends State<DebtFormSheet> {
 }
 
 class DebtPaymentSheet extends StatefulWidget {
-  const DebtPaymentSheet({
-    super.key,
-    required this.auth,
-    required this.debt,
-  });
+  const DebtPaymentSheet({super.key, required this.auth, required this.debt});
 
   final AuthRepository auth;
   final DebtItem debt;
@@ -1442,8 +1444,7 @@ class _DebtPaymentSheetState extends State<DebtPaymentSheet> {
     final accounts = (res[0] as List<LedgerAccount>)
         .where((a) => a.currency == widget.debt.principal.currency)
         .toList();
-    final txs = (res[1] as LedgerHistory)
-        .items
+    final txs = (res[1] as LedgerHistory).items
         .where((t) => t.amount.currency == widget.debt.principal.currency)
         .toList();
     return (accounts, txs);
@@ -1622,8 +1623,10 @@ class _DebtPaymentSheetState extends State<DebtPaymentSheet> {
                         : ListView.separated(
                             shrinkWrap: true,
                             itemCount: matchingTxs.length,
-                            separatorBuilder: (_, _) =>
-                                const Divider(height: 1, color: AppColors.hairline),
+                            separatorBuilder: (_, _) => const Divider(
+                              height: 1,
+                              color: AppColors.hairline,
+                            ),
                             itemBuilder: (_, idx) {
                               final tx = matchingTxs[idx];
                               final picked = _linkedTx?.id == tx.id;
@@ -1659,10 +1662,12 @@ class _DebtPaymentSheetState extends State<DebtPaymentSheet> {
                   TextField(
                     controller: _amount,
                     autofocus: true,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    inputFormatters:
-                        minor == 0 ? const [ThousandsFormatter()] : null,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: minor == 0
+                        ? const [ThousandsFormatter()]
+                        : null,
                     decoration: InputDecoration(
                       labelText: 'Jumlah ($currency)',
                       prefixText: '${currency == 'IDR' ? 'Rp' : currency} ',
@@ -1727,8 +1732,8 @@ class _DebtPaymentSheetState extends State<DebtPaymentSheet> {
                     _saving
                         ? 'Menyimpan...'
                         : _mode == 'link'
-                            ? 'Hubungkan transaksi'
-                            : 'Simpan pembayaran',
+                        ? 'Hubungkan transaksi'
+                        : 'Simpan pembayaran',
                   ),
                 ),
               ],

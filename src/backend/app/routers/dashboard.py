@@ -525,9 +525,7 @@ def monthly_cashflow(
             debt_paid_atomic += abs(int(posting.amount_atomic))
 
     net_atomic = income_atomic - expense_atomic - debt_paid_atomic
-    savings_rate_bps = (
-        round((net_atomic / income_atomic) * 10000) if income_atomic > 0 else None
-    )
+    savings_rate_bps = round((net_atomic / income_atomic) * 10000) if income_atomic > 0 else None
     return CashflowResponse(
         month=period,
         currency=target_currency,
