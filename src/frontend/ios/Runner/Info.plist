@@ -42,8 +42,12 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Rumpun memakai kamera untuk memindai foto struk belanja saat mencatat transaksi.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Rumpun memakai lokasi untuk menampilkan posisimu pada peta saat halaman Lokasi dibuka.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Rumpun memakai galeri foto untuk memilih struk belanja atau bukti transfer saat mencatat transaksi.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
