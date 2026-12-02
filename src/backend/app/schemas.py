@@ -336,6 +336,7 @@ class CandidateBulkConfirmItem(ApiModel):
     account_id: uuid.UUID | None = None
     category_id: uuid.UUID | None = None
     destination_account_id: uuid.UUID | None = None
+    debt_id: uuid.UUID | None = None
 
 
 class CandidateBulkConfirmRequest(ApiModel):

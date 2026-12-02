@@ -150,7 +150,9 @@ IconData transactionTypeIcon(String type) => switch (type) {
   'income' || 'refund' => Icons.south_west,
   'expense' => Icons.north_east,
   'transfer' => Icons.swap_horiz,
-  'debt_payment' || 'debt_receipt' || 'debt_drawdown' => Icons.handshake_outlined,
+  'debt_payment' ||
+  'debt_receipt' ||
+  'debt_drawdown' => Icons.handshake_outlined,
   'adjustment' || 'opening_balance' => Icons.tune,
   'reversal' => Icons.undo,
   _ => Icons.receipt_long_outlined,
@@ -167,7 +169,67 @@ Future<LedgerAccount?> showAccountPickerSheet(
   bool allowAll = false,
   String allLabel = 'Semua akun',
 }) async {
-  return showModalBottomSheet<LedgerAccount?>(
+  final picked = await _showPicker(
+    context,
+    accounts: accounts,
+    selectedId: selectedId,
+    title: title,
+    balances: balances,
+    allowAll: allowAll,
+    allLabel: allLabel,
+  );
+  return picked as LedgerAccount?;
+}
+
+/// Where money moved out of an account lands: another account, or a debt
+/// the household owes, which the move pays down.
+class TransferTarget {
+  const TransferTarget.account(LedgerAccount this.account) : debt = null;
+  const TransferTarget.debt(DebtItem this.debt) : account = null;
+
+  final LedgerAccount? account;
+  final DebtItem? debt;
+}
+
+/// Account picker that also lists active payable debts, so paying down a
+/// debt is chosen the same way as moving money between accounts.
+Future<TransferTarget?> showTransferTargetSheet(
+  BuildContext context, {
+  required List<LedgerAccount> accounts,
+  required List<DebtItem> debts,
+  String? selectedAccountId,
+  String? selectedDebtId,
+  Map<String, Money> balances = const {},
+  String title = 'Pindah ke',
+}) async {
+  final picked = await _showPicker(
+    context,
+    accounts: accounts,
+    debts: debts,
+    selectedId: selectedAccountId,
+    selectedDebtId: selectedDebtId,
+    title: title,
+    balances: balances,
+  );
+  return switch (picked) {
+    LedgerAccount a => TransferTarget.account(a),
+    DebtItem d => TransferTarget.debt(d),
+    _ => null,
+  };
+}
+
+Future<Object?> _showPicker(
+  BuildContext context, {
+  required List<LedgerAccount> accounts,
+  List<DebtItem> debts = const [],
+  String? selectedId,
+  String? selectedDebtId,
+  required String title,
+  Map<String, Money> balances = const {},
+  bool allowAll = false,
+  String allLabel = 'Semua akun',
+}) {
+  return showModalBottomSheet<Object?>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -177,7 +239,9 @@ Future<LedgerAccount?> showAccountPickerSheet(
     ),
     builder: (_) => _AccountPickerSheet(
       accounts: accounts,
+      debts: debts,
       selectedId: selectedId,
+      selectedDebtId: selectedDebtId,
       title: title,
       balances: balances,
       allowAll: allowAll,
@@ -197,7 +261,9 @@ const kAllAccountsSentinel = LedgerAccount(
 class _AccountPickerSheet extends StatefulWidget {
   const _AccountPickerSheet({
     required this.accounts,
+    required this.debts,
     required this.selectedId,
+    required this.selectedDebtId,
     required this.title,
     required this.balances,
     required this.allowAll,
@@ -205,7 +271,9 @@ class _AccountPickerSheet extends StatefulWidget {
   });
 
   final List<LedgerAccount> accounts;
+  final List<DebtItem> debts;
   final String? selectedId;
+  final String? selectedDebtId;
   final String title;
   final Map<String, Money> balances;
   final bool allowAll;
@@ -227,20 +295,31 @@ class _AccountPickerSheetState extends State<_AccountPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final query = _search.text.trim().toLowerCase();
-    final filtered = widget.accounts
+    final filtered =
+        widget.accounts
+            .where(
+              (a) =>
+                  query.isEmpty ||
+                  a.name.toLowerCase().contains(query) ||
+                  accountKindLabel(a.kind).toLowerCase().contains(query) ||
+                  a.currency.toLowerCase().contains(query),
+            )
+            .toList()
+          ..sort((a, b) {
+            final byKind = accountKindOrder(
+              a.kind,
+            ).compareTo(accountKindOrder(b.kind));
+            if (byKind != 0) return byKind;
+            return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          });
+    final filteredDebts = widget.debts
         .where(
-          (a) =>
+          (d) =>
               query.isEmpty ||
-              a.name.toLowerCase().contains(query) ||
-              accountKindLabel(a.kind).toLowerCase().contains(query) ||
-              a.currency.toLowerCase().contains(query),
+              d.name.toLowerCase().contains(query) ||
+              d.counterparty.toLowerCase().contains(query),
         )
-        .toList()
-      ..sort((a, b) {
-        final byKind = accountKindOrder(a.kind).compareTo(accountKindOrder(b.kind));
-        if (byKind != 0) return byKind;
-        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      });
+        .toList();
 
     final grouped = <String, List<LedgerAccount>>{};
     for (final account in filtered) {
@@ -253,7 +332,9 @@ class _AccountPickerSheetState extends State<_AccountPickerSheet> {
       minChildSize: 0.45,
       maxChildSize: 0.92,
       builder: (context, controller) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
         child: Column(
           children: [
             Padding(
@@ -274,14 +355,16 @@ class _AccountPickerSheetState extends State<_AccountPickerSheet> {
                 ],
               ),
             ),
-            if (widget.accounts.length > 5)
+            if (widget.accounts.length + widget.debts.length > 5)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
                 child: TextField(
                   controller: _search,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    hintText: 'Cari nama bank atau kantong...',
+                    hintText: widget.debts.isEmpty
+                        ? 'Cari nama bank atau kantong...'
+                        : 'Cari akun atau utang...',
                     prefixIcon: const Icon(Icons.search, size: 20),
                     suffixIcon: query.isEmpty
                         ? null
@@ -316,7 +399,32 @@ class _AccountPickerSheetState extends State<_AccountPickerSheet> {
                     ),
                     const SizedBox(height: 8),
                   ],
-                  if (filtered.isEmpty)
+                  if (filteredDebts.isNotEmpty) ...[
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(4, 4, 4, 6),
+                      child: Text(
+                        'Bayar utang',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.mutedInk,
+                        ),
+                      ),
+                    ),
+                    for (final debt in filteredDebts)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: _AccountOptionTile(
+                          icon: Icons.handshake_outlined,
+                          title: debt.name,
+                          subtitle: 'Utang ke ${debt.counterparty}',
+                          trailing: 'Sisa ${debt.remaining.compact}',
+                          selected: debt.id == widget.selectedDebtId,
+                          onTap: () => Navigator.pop(context, debt),
+                        ),
+                      ),
+                  ],
+                  if (filtered.isEmpty && filteredDebts.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 28),
                       child: Center(
@@ -408,7 +516,9 @@ class _AccountOptionTile extends StatelessWidget {
                     Text(
                       title,
                       style: TextStyle(
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
                         color: AppColors.ink,
                       ),
                     ),

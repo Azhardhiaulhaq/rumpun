@@ -288,9 +288,9 @@ class _LedgerScreenState extends State<LedgerScreen> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(describeAuthError(e))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(describeAuthError(e))));
       }
     } finally {
       if (mounted) setState(() => _exportingCsv = false);
@@ -306,9 +306,9 @@ class _LedgerScreenState extends State<LedgerScreen> {
       if (mounted) await _refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(describeAuthError(e))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(describeAuthError(e))));
       }
     }
   }
@@ -436,10 +436,12 @@ class _LedgerScreenState extends State<LedgerScreen> {
             );
           }
           final data = snapshot.data!;
-          final activeAccounts =
-              data.accounts.where((a) => !a.isArchived).toList();
-          final archivedAccounts =
-              data.accounts.where((a) => a.isArchived).toList();
+          final activeAccounts = data.accounts
+              .where((a) => !a.isArchived)
+              .toList();
+          final archivedAccounts = data.accounts
+              .where((a) => a.isArchived)
+              .toList();
           final balances = {
             for (final a in data.dashboard.holdings) a.accountId: a,
           };
@@ -507,13 +509,13 @@ class _LedgerScreenState extends State<LedgerScreen> {
               .where((a) => effectiveAccountOwner(a) == _filterOwner)
               .toList();
 
-    final pinnedAccounts =
-        visibleActive.where((a) => a.isPinned).toList()
-          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final pinnedAccounts = visibleActive.where((a) => a.isPinned).toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final regularAccounts = visibleActive.where((a) => !a.isPinned).toList()
       ..sort((a, b) {
-        final byKind =
-            accountKindOrder(a.kind).compareTo(accountKindOrder(b.kind));
+        final byKind = accountKindOrder(
+          a.kind,
+        ).compareTo(accountKindOrder(b.kind));
         if (byKind != 0) return byKind;
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
@@ -732,7 +734,9 @@ class _LedgerScreenState extends State<LedgerScreen> {
             IconButton(
               tooltip: 'Bulan sebelumnya',
               onPressed: () {
-                setState(() => _filterMonth = stepMonthParam(_filterMonth!, -1));
+                setState(
+                  () => _filterMonth = stepMonthParam(_filterMonth!, -1),
+                );
                 _refresh();
               },
               icon: const Icon(Icons.chevron_left),
@@ -835,10 +839,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(
-                    Icons.download_outlined,
-                    color: AppColors.forest,
-                  ),
+                : const Icon(Icons.download_outlined, color: AppColors.forest),
           ),
         ],
       ),
@@ -928,8 +929,9 @@ class _LedgerScreenState extends State<LedgerScreen> {
                 );
                 if (picked == null || !mounted) return;
                 setState(() {
-                  _filterAccountId =
-                      picked.id == kAllAccountsSentinel.id ? null : picked.id;
+                  _filterAccountId = picked.id == kAllAccountsSentinel.id
+                      ? null
+                      : picked.id;
                 });
                 await _refresh();
               },
@@ -1206,7 +1208,8 @@ class _AccountKindGroupCard extends StatelessWidget {
                 _AccountListRow(
                   account: accounts[i],
                   balance: balances[accounts[i].id],
-                  canValue: canValue ||
+                  canValue:
+                      canValue ||
                       const {
                         'investment',
                         'physical_asset',
@@ -1247,8 +1250,7 @@ class _AccountListRow extends StatelessWidget {
       account.currency,
       if (balance?.quantity != null)
         '${_trimQuantity(balance!.quantity!)} ${account.unit ?? ''}'.trim(),
-      if (account.transactionCount > 0)
-        '${account.transactionCount} catatan',
+      if (account.transactionCount > 0) '${account.transactionCount} catatan',
     ];
 
     return InkWell(
@@ -1355,9 +1357,11 @@ class _HistoryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sourceName = entry.accountName ??
+    final sourceName =
+        entry.accountName ??
         (entry.accountId == null ? null : accountNames[entry.accountId]);
-    final destName = entry.destinationAccountName ??
+    final destName =
+        entry.destinationAccountName ??
         (entry.destinationAccountId == null
             ? null
             : accountNames[entry.destinationAccountId]);
@@ -1371,12 +1375,11 @@ class _HistoryRow extends StatelessWidget {
     final sign = isTransferIn
         ? 1
         : entry.direction == 'out'
-            ? -1
-            : 1;
-    final shownMoney =
-        isTransferIn && entry.destinationAmount != null
-            ? entry.destinationAmount!
-            : entry.amount;
+        ? -1
+        : 1;
+    final shownMoney = isTransferIn && entry.destinationAmount != null
+        ? entry.destinationAmount!
+        : entry.amount;
 
     final subtitleParts = <String>[
       if (entry.type == 'transfer' && sourceName != null && destName != null)
@@ -1390,13 +1393,13 @@ class _HistoryRow extends StatelessWidget {
     final iconBg = entry.type == 'transfer'
         ? FinanceColors.softSlate
         : isPositive
-            ? FinanceColors.sage
-            : AppColors.paper;
+        ? FinanceColors.sage
+        : AppColors.paper;
     final iconColor = entry.type == 'transfer'
         ? FinanceColors.slate
         : isPositive
-            ? AppColors.forest
-            : AppColors.deepClay;
+        ? AppColors.forest
+        : AppColors.deepClay;
 
     return InkWell(
       onTap: onTap,
@@ -1562,6 +1565,7 @@ class _AccountDetailSheet extends StatefulWidget {
 class _AccountDetailSheetState extends State<_AccountDetailSheet> {
   late Future<LedgerHistory> _recentFuture;
   bool _changed = false;
+  bool _hasPayableDebt = false;
 
   bool get _canValue => const {
     'investment',
@@ -1576,6 +1580,38 @@ class _AccountDetailSheetState extends State<_AccountDetailSheet> {
       accountId: widget.account.id,
       limit: 5,
     );
+    if (widget.canWrite && !_canValue) _loadPayableDebts();
+  }
+
+  Future<void> _loadPayableDebts() async {
+    try {
+      final list = await widget.auth.debts(
+        direction: 'payable',
+        status: 'active',
+      );
+      if (!mounted) return;
+      setState(() {
+        _hasPayableDebt = list.activeItems.any(
+          (d) => d.isPayable && d.principal.currency == widget.account.currency,
+        );
+      });
+    } catch (_) {
+      // The action stays hidden; the rest of the sheet still works.
+    }
+  }
+
+  Future<void> _payDebtFromHere() async {
+    final saved = await showQuickRecordSheet(
+      context,
+      widget.auth,
+      initialMode: 'transfer',
+      initialAccountId: widget.account.id,
+      preferDebtTarget: true,
+    );
+    if (saved && mounted) {
+      _changed = true;
+      Navigator.pop(context, 'changed');
+    }
   }
 
   void _reloadRecent() {
@@ -1634,9 +1670,9 @@ class _AccountDetailSheetState extends State<_AccountDetailSheet> {
       if (mounted) Navigator.pop(context, 'changed');
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(describeAuthError(e))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(describeAuthError(e))));
       }
     }
   }
@@ -1873,6 +1909,15 @@ class _AccountDetailSheetState extends State<_AccountDetailSheet> {
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('Catat'),
                   ),
+                if (_hasPayableDebt)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 44),
+                    ),
+                    onPressed: _payDebtFromHere,
+                    icon: const Icon(Icons.handshake_outlined, size: 18),
+                    label: const Text('Bayar utang'),
+                  ),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(48, 44),
@@ -1955,9 +2000,7 @@ class _AccountDetailSheetState extends State<_AccountDetailSheet> {
               }
               final items = snapshot.data!.items;
               if (items.isEmpty) {
-                return const _LedgerNote(
-                  'Belum ada transaksi pada akun ini.',
-                );
+                return const _LedgerNote('Belum ada transaksi pada akun ini.');
               }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1983,8 +2026,7 @@ class _AccountDetailSheetState extends State<_AccountDetailSheet> {
                             accountNames: accountNames,
                             focusedAccountId: account.id,
                             onTap: () async {
-                              final reversed =
-                                  await showModalBottomSheet<bool>(
+                              final reversed = await showModalBottomSheet<bool>(
                                 context: context,
                                 isScrollControlled: true,
                                 useSafeArea: true,
@@ -2203,7 +2245,9 @@ class _AccountSheetState extends State<_AccountSheet> {
             validator: (value) {
               if ((value ?? '').isEmpty) return null;
               final parsed = int.tryParse(value!);
-              return parsed != null && parsed <= 8 ? null : 'Pilih angka 0 hingga 8.';
+              return parsed != null && parsed <= 8
+                  ? null
+                  : 'Pilih angka 0 hingga 8.';
             },
           ),
           if (const {

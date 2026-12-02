@@ -296,7 +296,7 @@ void main() {
     await tester.tap(find.text('Mas Faishal'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Catat sebagai bayar utang / piutang'), findsOneWidget);
+    expect(find.text('Catat sebagai bayar utang'), findsOneWidget);
     await tester.ensureVisible(find.text('Catat sekarang'));
     await tester.tap(find.text('Catat sekarang'));
     await tester.pumpAndSettle();

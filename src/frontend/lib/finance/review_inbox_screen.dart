@@ -168,14 +168,16 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
           'candidate_id': c.id,
           'version': c.version,
           'account_id': overrideAccountId ?? suggestedAccountId(c, accounts),
-          if (c.transactionType != 'transfer')
-            'category_id': overrideCategoryId ??
+          if (c.suggestedDebtId != null)
+            'debt_id': c.suggestedDebtId
+          else if (c.transactionType != 'transfer')
+            'category_id':
+                overrideCategoryId ??
                 c.categoryId ??
                 (c.transactionType == 'income'
                     ? defaultIncome?.id
                     : defaultExpense?.id),
-          if (c.transactionType == 'transfer' &&
-              c.destinationAccountId != null)
+          if (c.transactionType == 'transfer' && c.destinationAccountId != null)
             'destination_account_id': c.destinationAccountId,
         },
     ];
@@ -190,13 +192,17 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
 
     // If any target lacks an account, ask once for an account to apply to them.
     String? fallbackAccountId;
-    final missingAccount =
-        targets.any((c) => suggestedAccountId(c, accounts) == null);
+    final missingAccount = targets.any(
+      (c) => suggestedAccountId(c, accounts) == null,
+    );
     if (missingAccount) {
       final spendable = accounts
           .where(
-            (a) => !const {'investment', 'physical_asset', 'other'}
-                .contains(a.kind),
+            (a) => !const {
+              'investment',
+              'physical_asset',
+              'other',
+            }.contains(a.kind),
           )
           .toList();
       final picked = await showAccountPickerSheet(
@@ -235,12 +241,9 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
     if (_bulkBusy || targets.isEmpty) return;
     setState(() => _bulkBusy = true);
     try {
-      final res = await widget.auth.bulkActionCandidates(
-        action,
-        [
-          for (final c in targets) {'candidate_id': c.id, 'version': c.version},
-        ],
-      );
+      final res = await widget.auth.bulkActionCandidates(action, [
+        for (final c in targets) {'candidate_id': c.id, 'version': c.version},
+      ]);
       if (!mounted) return;
       final verb = action == 'duplicate' ? 'ditandai duplikat' : 'ditolak';
       await _reload(banner: '${res.succeededCount} usulan $verb.');
@@ -304,9 +307,7 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 initialValue: accountId,
-                decoration: const InputDecoration(
-                  labelText: 'Akun (opsional)',
-                ),
+                decoration: const InputDecoration(labelText: 'Akun (opsional)'),
                 items: [
                   for (final a in spendable)
                     DropdownMenuItem(value: a.id, child: Text(a.name)),
@@ -466,10 +467,12 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
         }
 
         final groups = _groupCandidates(items, accounts);
-        final readyItems =
-            items.where((c) => _isReadyForBulk(c, accounts)).toList();
-        final selectedCandidates =
-            items.where((c) => _selectedIds.contains(c.id)).toList();
+        final readyItems = items
+            .where((c) => _isReadyForBulk(c, accounts))
+            .toList();
+        final selectedCandidates = items
+            .where((c) => _selectedIds.contains(c.id))
+            .toList();
 
         return Column(
           children: [
@@ -640,11 +643,8 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
                           }
                         },
                         onLongPressCandidate: (c) => _toggleSelect(c.id),
-                        onQuickConfirm: (c) => _bulkConfirm(
-                          [c],
-                          accounts,
-                          categories,
-                        ),
+                        onQuickConfirm: (c) =>
+                            _bulkConfirm([c], accounts, categories),
                         onQuickReject: (c) => _bulkAction('reject', [c]),
                       ),
                       const SizedBox(height: 16),
@@ -715,7 +715,7 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
                         onPressed: _bulkBusy
                             ? null
                             : () =>
-                                _bulkAction('duplicate', selectedCandidates),
+                                  _bulkAction('duplicate', selectedCandidates),
                         child: const Text('Duplikat'),
                       ),
                     ],
@@ -764,8 +764,7 @@ class _GroupSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final allSelected =
-        group.items.every((c) => selectedIds.contains(c.id));
+    final allSelected = group.items.every((c) => selectedIds.contains(c.id));
     final currency = group.items.first.amount?.currency ?? 'IDR';
     final totalAtomic = group.items.fold<int>(
       0,
@@ -930,9 +929,12 @@ class _CandidateCompactRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = candidate;
-    final canOneTap = hasAccount &&
+    final canOneTap =
+        hasAccount &&
         !c.needsInput &&
-        (c.transactionType != 'transfer' || c.destinationAccountId != null);
+        (c.transactionType != 'transfer' ||
+            c.destinationAccountId != null ||
+            c.suggestedDebtId != null);
     final title = c.recipientName ?? c.description ?? 'Tanpa keterangan';
     final subtitleParts = <String>[
       if (c.occurredAt != null) formatShortDate(c.occurredAt!),
@@ -986,8 +988,9 @@ class _CandidateCompactRow extends StatelessWidget {
                       color: c.needsInput
                           ? AppColors.deepClay
                           : AppColors.mutedInk,
-                      fontWeight:
-                          c.needsInput ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: c.needsInput
+                          ? FontWeight.w600
+                          : FontWeight.w400,
                     ),
                   ),
                 ],
@@ -1008,8 +1011,8 @@ class _CandidateCompactRow extends StatelessWidget {
                       color: c.amount == null
                           ? AppColors.deepClay
                           : c.transactionType == 'income'
-                              ? AppColors.forest
-                              : FinanceColors.slate,
+                          ? AppColors.forest
+                          : FinanceColors.slate,
                       fontFeatures: tabularNumbers,
                     ),
                   ),
@@ -1120,10 +1123,12 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
     _occurredAt = c.occurredAt ?? DateTime.now();
     _accountId = suggestedAccountId(c, _spendableAccounts);
     _destinationAccountId = c.destinationAccountId;
-    final matchingCats =
-        widget.categories.where((cat) => cat.type == _type).toList();
+    final matchingCats = widget.categories
+        .where((cat) => cat.type == _type)
+        .toList();
     _categoryId =
-        (c.categoryId != null && matchingCats.any((cat) => cat.id == c.categoryId)
+        (c.categoryId != null &&
+                matchingCats.any((cat) => cat.id == c.categoryId)
             ? c.categoryId
             : null) ??
         matchingCats
@@ -1136,7 +1141,7 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
             ?.id ??
         matchingCats.firstOrNull?.id;
     _debtId = c.suggestedDebtId;
-    _linkDebt = c.suggestedDebtId != null && _type != 'transfer';
+    _linkDebt = c.suggestedDebtId != null;
     _loadActiveDebts();
   }
 
@@ -1149,13 +1154,26 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
           .toList();
       setState(() {
         _activeDebts = matching;
-        if (_debtId != null && !matching.any((d) => d.id == _debtId)) {
-          _debtId = null;
-          _linkDebt = false;
-        }
+        _dropMismatchedDebt();
       });
     } catch (_) {
       // Optional enrichment; candidate can still be confirmed normally.
+    }
+  }
+
+  /// Money leaving an account repays what we owe; money arriving settles
+  /// what is owed to us. The backend enforces the same pairing.
+  List<DebtItem> get _debtsForType =>
+      _activeDebts.where((d) => d.isPayable == (_type != 'income')).toList();
+
+  DebtItem? get _selectedDebt => _linkDebt
+      ? _debtsForType.where((d) => d.id == _debtId).firstOrNull
+      : null;
+
+  void _dropMismatchedDebt() {
+    if (_debtId != null && !_debtsForType.any((d) => d.id == _debtId)) {
+      _debtId = null;
+      _linkDebt = false;
     }
   }
 
@@ -1202,6 +1220,7 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
       return;
     }
     if (_type == 'transfer' &&
+        !_linkDebt &&
         (_destinationAccountId == null ||
             _destinationAccountId == _accountId)) {
       setState(() => _error = 'Pilih akun tujuan yang berbeda.');
@@ -1225,7 +1244,9 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
         widget.candidate.version,
         accountId: _accountId!,
         categoryId: (_type == 'transfer' || _linkDebt) ? null : _categoryId,
-        destinationAccountId: _type == 'transfer' ? _destinationAccountId : null,
+        destinationAccountId: _type == 'transfer' && !_linkDebt
+            ? _destinationAccountId
+            : null,
         description: desc,
         amountAtomic: parsed,
         occurredAt: _occurredAt,
@@ -1235,7 +1256,11 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
       if (mounted) {
         Navigator.pop(
           context,
-          _linkDebt ? 'Cicilan utang dicatat.' : 'Transaksi dicatat.',
+          _linkDebt
+              ? (_type == 'income'
+                    ? 'Pelunasan piutang dicatat.'
+                    : 'Pembayaran utang dicatat.')
+              : 'Transaksi dicatat.',
         );
       }
     } catch (e) {
@@ -1270,8 +1295,9 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
         'account_id': _accountId,
         'transaction_type': _type,
         'category_id': _type == 'transfer' ? null : _categoryId,
-        'destination_account_id':
-            _type == 'transfer' ? _destinationAccountId : null,
+        'destination_account_id': _type == 'transfer'
+            ? _destinationAccountId
+            : null,
       });
       if (mounted) Navigator.pop(context, 'Perubahan usulan disimpan.');
     } catch (e) {
@@ -1322,15 +1348,21 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
   Widget build(BuildContext context) {
     final c = widget.candidate;
     final accounts = _spendableAccounts;
-    final categories =
-        widget.categories.where((cat) => cat.type == _type).toList();
-    if (_categoryId == null || !categories.any((cat) => cat.id == _categoryId)) {
+    final categories = widget.categories
+        .where((cat) => cat.type == _type)
+        .toList();
+    if (_categoryId == null ||
+        !categories.any((cat) => cat.id == _categoryId)) {
       _categoryId = categories.firstOrNull?.id;
     }
-    final selectedAccount =
-        accounts.where((a) => a.id == _accountId).firstOrNull;
-    final selectedDest =
-        accounts.where((a) => a.id == _destinationAccountId).firstOrNull;
+    final selectedAccount = accounts
+        .where((a) => a.id == _accountId)
+        .firstOrNull;
+    final selectedDest = accounts
+        .where((a) => a.id == _destinationAccountId)
+        .firstOrNull;
+    final debtsForType = _debtsForType;
+    final selectedDebt = _selectedDebt;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -1354,20 +1386,20 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
                         'Periksa & catat',
                         style: Theme.of(context).textTheme.headlineMedium,
                       ),
-                    if (c.issuer != null ||
-                        c.recipientName != null ||
-                        c.recipientAccount != null)
-                      Text(
-                        [
-                          if (c.issuer != null) 'Email ${c.issuer}',
-                          ?c.recipientName,
-                          ?c.recipientAccount,
-                        ].join(' · '),
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.mutedInk,
+                      if (c.issuer != null ||
+                          c.recipientName != null ||
+                          c.recipientAccount != null)
+                        Text(
+                          [
+                            if (c.issuer != null) 'Email ${c.issuer}',
+                            ?c.recipientName,
+                            ?c.recipientAccount,
+                          ].join(' · '),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.mutedInk,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -1389,15 +1421,18 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
               onSelectionChanged: (v) => setState(() {
                 _type = v.first;
                 _categoryId = null;
+                _dropMismatchedDebt();
               }),
             ),
             const SizedBox(height: 14),
             TextField(
               controller: _amount,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters:
-                  _minorUnit == 0 ? const [ThousandsFormatter()] : null,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              inputFormatters: _minorUnit == 0
+                  ? const [ThousandsFormatter()]
+                  : null,
               style: const TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
@@ -1479,67 +1514,95 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
                   side: const BorderSide(color: AppColors.hairline),
                 ),
                 child: ListTile(
-                  leading: const Icon(
-                    Icons.arrow_forward,
+                  leading: Icon(
+                    selectedDebt != null
+                        ? Icons.handshake_outlined
+                        : Icons.arrow_forward,
                     color: AppColors.forest,
                   ),
                   title: Text(
-                    selectedDest?.name ?? 'Pilih akun tujuan',
+                    selectedDebt?.name ??
+                        selectedDest?.name ??
+                        (debtsForType.isEmpty
+                            ? 'Pilih akun tujuan'
+                            : 'Pilih akun atau utang'),
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      color: selectedDest == null
+                      color: selectedDebt == null && selectedDest == null
                           ? AppColors.deepClay
                           : AppColors.ink,
                     ),
                   ),
                   subtitle: Text(
-                    jevSuggestionNote(
-                          c,
-                          'destination_account_id',
-                          _destinationAccountId,
-                        ) ??
-                        'Ke akun',
+                    selectedDebt != null
+                        ? 'Bayar utang ke ${selectedDebt.counterparty} · Sisa ${selectedDebt.remaining.format()}'
+                        : jevSuggestionNote(
+                                c,
+                                'destination_account_id',
+                                _destinationAccountId,
+                              ) ??
+                              'Ke akun',
                     style: const TextStyle(fontSize: 12),
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: _saving
                       ? null
                       : () async {
-                          final picked = await showAccountPickerSheet(
+                          final picked = await showTransferTargetSheet(
                             context,
                             accounts: accounts
                                 .where((a) => a.id != _accountId)
                                 .toList(),
-                            selectedId: _destinationAccountId,
-                            title: 'Pilih akun tujuan',
+                            debts: debtsForType,
+                            selectedAccountId: selectedDebt == null
+                                ? _destinationAccountId
+                                : null,
+                            selectedDebtId: selectedDebt?.id,
                           );
                           if (picked != null && mounted) {
-                            setState(() => _destinationAccountId = picked.id);
+                            setState(() {
+                              _error = null;
+                              if (picked.debt != null) {
+                                _linkDebt = true;
+                                _debtId = picked.debt!.id;
+                              } else {
+                                _linkDebt = false;
+                                _debtId = null;
+                                _destinationAccountId = picked.account!.id;
+                              }
+                            });
                           }
                         },
                 ),
               )
             else ...[
-              if (_activeDebts.isNotEmpty) ...[
+              if (debtsForType.isNotEmpty) ...[
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text(
-                    'Catat sebagai bayar utang / piutang',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  title: Text(
+                    _type == 'income'
+                        ? 'Catat sebagai pelunasan piutang'
+                        : 'Catat sebagai bayar utang',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  subtitle: const Text(
-                    'Langsung mengurangi sisa utang tanpa pencatatan ganda.',
-                    style: TextStyle(fontSize: 12),
+                  subtitle: Text(
+                    _type == 'income'
+                        ? 'Sisa piutang langsung berkurang, tanpa catatan ganda.'
+                        : 'Sisa utang langsung berkurang, tanpa catatan ganda.',
+                    style: const TextStyle(fontSize: 12),
                   ),
                   value: _linkDebt,
                   onChanged: _saving
                       ? null
                       : (v) => setState(() {
-                            _linkDebt = v;
-                            if (v && _debtId == null) {
-                              _debtId = _activeDebts.first.id;
-                            }
-                          }),
+                          _linkDebt = v;
+                          if (v && _debtId == null) {
+                            _debtId = debtsForType.first.id;
+                          }
+                        }),
                 ),
                 if (_linkDebt) ...[
                   const SizedBox(height: 6),
@@ -1547,7 +1610,7 @@ class _CandidateQuickSheetState extends State<CandidateQuickSheet> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final d in _activeDebts)
+                      for (final d in debtsForType)
                         ChoiceChip(
                           label: Text('${d.name} (${d.counterparty})'),
                           selected: _debtId == d.id,
@@ -1661,9 +1724,9 @@ class _CandidateRulesSheetState extends State<_CandidateRulesSheet> {
       if (mounted) await _reload();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(describeAuthError(e))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(describeAuthError(e))));
       }
     }
   }

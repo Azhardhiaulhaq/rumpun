@@ -592,6 +592,13 @@ def _confirm_one(
                 "currency_mismatch",
                 "Mata uang akun harus sama dengan mata uang utang",
             )
+        # Money leaving an account repays a payable; money arriving settles a receivable.
+        if (transaction_type == "income") != (linked_debt.direction == "receivable"):
+            raise ApiError(
+                422,
+                "debt_direction_mismatch",
+                "Uang keluar hanya bisa membayar utang, uang masuk hanya melunasi piutang",
+            )
         counterpart = db.scalar(
             select(FinancialAccount).where(
                 FinancialAccount.household_id == auth.household.id,
@@ -829,13 +836,14 @@ def bulk_confirm_candidates(
         item_key = (
             f"bulk-confirm-{entry.candidate_id}-v{entry.version}-"
             f"{entry.account_id or ''}-{entry.category_id or ''}-"
-            f"{entry.destination_account_id or ''}"
+            f"{entry.destination_account_id or ''}-{entry.debt_id or ''}"
         )[:255]
         single = CandidateConfirmRequest(
             version=entry.version,
             account_id=entry.account_id,
             category_id=entry.category_id,
             destination_account_id=entry.destination_account_id,
+            debt_id=entry.debt_id,
         )
         try:
             with db.begin_nested():

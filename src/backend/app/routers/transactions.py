@@ -26,6 +26,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.currency import default_minor_unit, normalize_currency
 from app.database import get_db
+from app.debt_models import Debt, DebtPayment
 from app.errors import ApiError
 from app.finance_extras_models import AccountPreference
 from app.models import (
@@ -196,9 +197,7 @@ def _as_response(
         account_id=primary.account_id,
         account_name=accounts[primary.account_id].name,
         destination_account_id=destination.account_id if destination else None,
-        destination_account_name=(
-            accounts[destination.account_id].name if destination else None
-        ),
+        destination_account_name=(accounts[destination.account_id].name if destination else None),
         destination_amount_atomic=destination.amount_atomic if destination else None,
         destination_currency=destination.currency if destination else None,
         destination_minor_unit=(
@@ -1176,6 +1175,24 @@ def create_transaction(
     return _as_response(db, transaction, postings)
 
 
+def _undo_debt_payment(db: Session, transaction_id: uuid.UUID) -> None:
+    """A reversed payment no longer pays the debt down, so the debt reopens."""
+    payment = db.scalar(
+        select(DebtPayment).where(DebtPayment.ledger_transaction_id == transaction_id)
+    )
+    if payment is None:
+        return
+    debt = db.get(Debt, payment.debt_id)
+    db.delete(payment)
+    db.flush()
+    if debt is None:
+        return
+    db.refresh(debt, attribute_names=["payments"])
+    paid = sum(p.amount_atomic for p in debt.payments)
+    debt.status = "settled" if paid >= debt.principal_atomic else "active"
+    debt.updated_at = utcnow()
+
+
 @router.post(
     "/transactions/{transaction_id}/reverse",
     response_model=TransactionResponse,
@@ -1248,6 +1265,7 @@ def reverse_transaction(
         for posting in postings
     ]
     db.add_all(inverse)
+    _undo_debt_payment(db, original.id)
     db.add(
         IdempotencyRecord(
             household_id=auth.household.id,

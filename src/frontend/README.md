@@ -1,5 +1,12 @@
 # Rumpun Flutter prototype
 
+## 0.5.1+9 (2026-12-03)
+
+- Pay a debt straight from an account: `Bayar utang` on the account sheet, a debt target in `Catat` → `Pindah`, and `Bayar utang` in the `⋯` menu. The account balance and the remaining debt drop together, with a preview of what is left.
+- Confirm a Tinjau `Pindah` candidate into a debt. `Keluar` and `Pindah` only offer debts you owe and `Masuk` only offers receivables; the backend rejects a mismatched direction.
+- One-tap and group confirm in Tinjau honour a learned debt.
+- Reversing a debt payment in Riwayat reopens the debt instead of leaving it paid down.
+
 ## 0.5.0+8 (2026-12-02)
 
 - Tap any transaction in Riwayat to edit description, amount, date, account, or category in place, link it directly to an active debt, or reverse it.

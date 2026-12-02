@@ -205,6 +205,7 @@ class FakeBackend {
   final List<Map<String, dynamic>> createdBalances = [];
   final List<Map<String, dynamic>> recordedValuations = [];
   final List<Map<String, dynamic>> debtsList = [];
+  Map<String, dynamic>? lastDebtPaymentBody;
   final List<Map<String, dynamic>> customCategories = [];
   String? lastTransactionsQueryAccountId;
   String? lastTransactionsQueryType;
@@ -391,10 +392,8 @@ class FakeBackend {
     final body = rawBody.isEmpty
         ? <String, dynamic>{}
         : jsonDecode(rawBody) as Map<String, dynamic>;
-    List<Map<String, dynamic>> sorted() =>
-        [...pantry]..sort(
-          (a, b) => (a['stored_on'] as String).compareTo(b['stored_on']),
-        );
+    List<Map<String, dynamic>> sorted() => [...pantry]
+      ..sort((a, b) => (a['stored_on'] as String).compareTo(b['stored_on']));
     if (parts.isEmpty && method == 'GET') {
       return _json({'items': sorted()}, 200);
     }
@@ -845,8 +844,10 @@ class FakeBackend {
     }
     if (path.endsWith('/transactions') && method == 'GET') {
       transactionListCalls++;
-      lastTransactionsQueryAccountId = request.url.queryParameters['account_id'];
-      lastTransactionsQueryType = request.url.queryParameters['transaction_type'];
+      lastTransactionsQueryAccountId =
+          request.url.queryParameters['account_id'];
+      lastTransactionsQueryType =
+          request.url.queryParameters['transaction_type'];
       lastTransactionsQuerySearch = request.url.queryParameters['q'];
       lastTransactionsQueryMonth = request.url.queryParameters['month'];
       final source = request.url.queryParameters.containsKey('cursor')
@@ -866,7 +867,9 @@ class FakeBackend {
           lastTransactionsQuerySearch!.isNotEmpty) {
         final q = lastTransactionsQuerySearch!.toLowerCase();
         filtered = filtered
-            .where((t) => (t['description'] as String).toLowerCase().contains(q))
+            .where(
+              (t) => (t['description'] as String).toLowerCase().contains(q),
+            )
             .toList();
       }
       var sumIn = 0;
@@ -947,6 +950,7 @@ class FakeBackend {
       final debtId = parts[parts.length - 2];
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       final debt = debtsList.firstWhere((d) => d['id'] == debtId);
+      lastDebtPaymentBody = body;
       final amt = body['amount_atomic'] as int? ?? 1000000;
       final payments = (debt['payments'] as List).cast<Map<String, dynamic>>();
       payments.add({
@@ -963,7 +967,8 @@ class FakeBackend {
         'created_at': DateTime.now().toUtc().toIso8601String(),
       });
       debt['paid_atomic'] = (debt['paid_atomic'] as int) + amt;
-      final rem = (debt['principal_atomic'] as int) - (debt['paid_atomic'] as int);
+      final rem =
+          (debt['principal_atomic'] as int) - (debt['paid_atomic'] as int);
       debt['remaining_atomic'] = rem < 0 ? 0 : rem;
       debt['payment_count'] = payments.length;
       if (debt['remaining_atomic'] == 0) debt['status'] = 'settled';
@@ -1252,7 +1257,8 @@ class FakeBackend {
 
     if (path.endsWith('/candidates/bulk-confirm') && method == 'POST') {
       lastBulkConfirmBody = jsonDecode(request.body) as Map<String, dynamic>;
-      final items = (lastBulkConfirmBody!['items'] as List).cast<Map<String, dynamic>>();
+      final items = (lastBulkConfirmBody!['items'] as List)
+          .cast<Map<String, dynamic>>();
       final confirmed = <Map<String, dynamic>>[];
       for (final item in items) {
         confirmedCandidateId = item['candidate_id'] as String;
@@ -1269,7 +1275,8 @@ class FakeBackend {
 
     if (path.endsWith('/candidates/bulk-action') && method == 'POST') {
       lastBulkActionBody = jsonDecode(request.body) as Map<String, dynamic>;
-      final items = (lastBulkActionBody!['items'] as List).cast<Map<String, dynamic>>();
+      final items = (lastBulkActionBody!['items'] as List)
+          .cast<Map<String, dynamic>>();
       final ids = [for (final item in items) item['candidate_id'] as String];
       if (ids.isNotEmpty && lastBulkActionBody!['action'] == 'reject') {
         rejectedCandidateId = ids.first;
@@ -1279,7 +1286,8 @@ class FakeBackend {
 
     if (path.endsWith('/candidates/bulk-edit') && method == 'POST') {
       lastBulkEditBody = jsonDecode(request.body) as Map<String, dynamic>;
-      final items = (lastBulkEditBody!['items'] as List).cast<Map<String, dynamic>>();
+      final items = (lastBulkEditBody!['items'] as List)
+          .cast<Map<String, dynamic>>();
       return _json({
         'updated_ids': [for (final item in items) item['candidate_id']],
         'failed': <Object>[],

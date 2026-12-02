@@ -16,6 +16,7 @@ Future<bool> showQuickRecordSheet(
   AuthRepository auth, {
   String initialMode = 'expense',
   String? initialAccountId,
+  bool preferDebtTarget = false,
 }) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
@@ -29,6 +30,7 @@ Future<bool> showQuickRecordSheet(
       auth: auth,
       initialMode: initialMode,
       initialAccountId: initialAccountId,
+      preferDebtTarget: preferDebtTarget,
     ),
   );
   return saved == true;
@@ -40,11 +42,15 @@ class QuickRecordSheet extends StatefulWidget {
     required this.auth,
     this.initialMode = 'expense',
     this.initialAccountId,
+    this.preferDebtTarget = false,
   });
 
   final AuthRepository auth;
   final String initialMode;
   final String? initialAccountId;
+
+  /// Opens Pindah aimed at the first active debt, for "Bayar utang" entry points.
+  final bool preferDebtTarget;
 
   @override
   State<QuickRecordSheet> createState() => _QuickRecordSheetState();
@@ -57,13 +63,19 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
   final _description = TextEditingController();
   final _idempotencyKey = 'tx-${DateTime.now().microsecondsSinceEpoch}';
 
-  late Future<(List<LedgerAccount>, List<SpendingCategory>, Dashboard)> _data;
+  late Future<
+    (List<LedgerAccount>, List<SpendingCategory>, Dashboard, List<DebtItem>)
+  >
+  _data;
 
   // Primary modes: expense | income | transfer
   // Advanced modes (via menu): refund | opening_balance | adjustment
   late String _mode = widget.initialMode;
   String? _accountId;
   String? _destinationAccountId;
+  // Set when Pindah targets a debt instead of an account.
+  String? _debtId;
+  late bool _wantsDebtTarget = widget.preferDebtTarget;
   String? _categoryId;
   DateTime _occurredAt = DateTime.now();
   bool _saving = false;
@@ -79,21 +91,34 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
     _amount.addListener(_onAmountChanged);
   }
 
-  Future<(List<LedgerAccount>, List<SpendingCategory>, Dashboard)> _load() async {
+  Future<
+    (List<LedgerAccount>, List<SpendingCategory>, Dashboard, List<DebtItem>)
+  >
+  _load() async {
     final res = await Future.wait<Object>([
       widget.auth.accounts(),
       widget.auth.categories(),
       widget.auth.dashboard(),
+      // Debts only enrich Pindah; recording still works if they fail to load.
+      widget.auth
+          .debts(direction: 'payable', status: 'active')
+          .then<Object>(
+            (list) => list.activeItems.where((d) => d.isPayable).toList(),
+          )
+          .catchError((Object _) => const <DebtItem>[]),
     ]);
     return (
       res[0] as List<LedgerAccount>,
       res[1] as List<SpendingCategory>,
       res[2] as Dashboard,
+      res[3] as List<DebtItem>,
     );
   }
 
   void _onAmountChanged() {
-    if (mounted && _mode == 'adjustment') setState(() {});
+    if (mounted && (_mode == 'adjustment' || _debtId != null)) {
+      setState(() {});
+    }
   }
 
   @override
@@ -201,8 +226,11 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
       if (!mounted) return;
       setState(() {
         _scanning = false;
-        if (const {'expense', 'income', 'transfer'}
-            .contains(parsed.transactionType)) {
+        if (const {
+          'expense',
+          'income',
+          'transfer',
+        }.contains(parsed.transactionType)) {
           _mode = parsed.transactionType;
         }
         if (parsed.suggestedAccountId != null &&
@@ -310,7 +338,10 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                 const SizedBox(height: 10),
                 Text(
                   dialogError!,
-                  style: const TextStyle(color: AppColors.deepClay, fontSize: 13),
+                  style: const TextStyle(
+                    color: AppColors.deepClay,
+                    fontSize: 13,
+                  ),
                 ),
               ],
             ],
@@ -324,7 +355,9 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
               onPressed: () async {
                 final text = nameCtrl.text.trim();
                 if (text.isEmpty) {
-                  setDialogState(() => dialogError = 'Tulis nama kategori dulu.');
+                  setDialogState(
+                    () => dialogError = 'Tulis nama kategori dulu.',
+                  );
                   return;
                 }
                 try {
@@ -355,6 +388,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
   Future<void> _submit(
     List<LedgerAccount> accounts,
     List<SpendingCategory> categories,
+    List<DebtItem> debts,
   ) async {
     if (_saving) return;
     if (!(_form.currentState?.validate() ?? false)) return;
@@ -371,9 +405,47 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
       return;
     }
 
+    final debt = _mode == 'transfer'
+        ? debts.where((d) => d.id == _debtId).firstOrNull
+        : null;
+    if (debt != null) {
+      if (parsedAmount > debt.remaining.atomic) {
+        setState(
+          () => _error =
+              'Melebihi sisa utang ${debt.remaining.format()}. Kurangi jumlahnya.',
+        );
+        return;
+      }
+      setState(() {
+        _saving = true;
+        _error = null;
+      });
+      try {
+        final note = _description.text.trim();
+        await widget.auth.recordDebtPayment(
+          debtId: debt.id,
+          amountAtomic: parsedAmount,
+          accountId: source.id,
+          occurredAt: _occurredAt,
+          note: note.isEmpty ? null : note,
+          idempotencyKey: _idempotencyKey,
+        );
+        if (mounted) Navigator.pop(context, true);
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _saving = false;
+            _error = describeAuthError(e);
+          });
+        }
+      }
+      return;
+    }
+
     if (_mode == 'transfer') {
-      final dest =
-          accounts.where((a) => a.id == _destinationAccountId).firstOrNull;
+      final dest = accounts
+          .where((a) => a.id == _destinationAccountId)
+          .firstOrNull;
       if (dest == null || dest.id == source.id) {
         setState(() => _error = 'Pilih akun tujuan yang berbeda.');
         return;
@@ -468,7 +540,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
         amountAtomic: parsedAmount,
         description: _description.text.trim().isEmpty
             ? (validCats.where((c) => c.id == chosenCatId).firstOrNull?.name ??
-                transactionTypeLabel(_mode))
+                  transactionTypeLabel(_mode))
             : _description.text.trim(),
         occurredAt: _occurredAt,
         idempotencyKey: _idempotencyKey,
@@ -513,9 +585,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 14, 20, 22 + bottom),
       child: SingleChildScrollView(
-        child: FutureBuilder<
-          (List<LedgerAccount>, List<SpendingCategory>, Dashboard)
-        >(
+        child: FutureBuilder<(List<LedgerAccount>, List<SpendingCategory>, Dashboard, List<DebtItem>)>(
           future: _data,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -553,7 +623,8 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                 ),
               );
             }
-            final (allAccounts, allCategories, dashboard) = snapshot.data!;
+            final (allAccounts, allCategories, dashboard, allDebts) =
+                snapshot.data!;
             final balances = {
               for (final a in dashboard.holdings) a.accountId: a.balance,
             };
@@ -596,13 +667,15 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
             }
 
             // Pinned daily accounts come first, then bank/cash kinds.
-            final sortedAccounts = [...usableAccounts]..sort((a, b) {
-              if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
-              final byKind = accountKindOrder(a.kind)
-                  .compareTo(accountKindOrder(b.kind));
-              if (byKind != 0) return byKind;
-              return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-            });
+            final sortedAccounts = [...usableAccounts]
+              ..sort((a, b) {
+                if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+                final byKind = accountKindOrder(
+                  a.kind,
+                ).compareTo(accountKindOrder(b.kind));
+                if (byKind != 0) return byKind;
+                return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+              });
             if (_accountId == null ||
                 !sortedAccounts.any((a) => a.id == _accountId)) {
               _accountId = sortedAccounts.first.id;
@@ -611,24 +684,46 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
             if (_mode == 'transfer' &&
                 (_destinationAccountId == null ||
                     _destinationAccountId == source.id ||
-                    !sortedAccounts.any((a) => a.id == _destinationAccountId)) &&
+                    !sortedAccounts.any(
+                      (a) => a.id == _destinationAccountId,
+                    )) &&
                 sortedAccounts.length >= 2) {
-              _destinationAccountId =
-                  sortedAccounts.firstWhere((a) => a.id != source.id).id;
+              _destinationAccountId = sortedAccounts
+                  .firstWhere((a) => a.id != source.id)
+                  .id;
             }
             final destination = _destinationAccountId == null
                 ? null
                 : sortedAccounts
                       .where(
-                        (a) => a.id == _destinationAccountId && a.id != source.id,
+                        (a) =>
+                            a.id == _destinationAccountId && a.id != source.id,
                       )
                       .firstOrNull;
+            final payableDebts = allDebts
+                .where((d) => d.principal.currency == source.currency)
+                .toList();
+            if (_debtId != null && !payableDebts.any((d) => d.id == _debtId)) {
+              _debtId = null;
+            }
+            // With a single account, a debt is the only place Pindah can go.
+            if (_mode == 'transfer' &&
+                (_wantsDebtTarget || sortedAccounts.length < 2)) {
+              _debtId ??= payableDebts.firstOrNull?.id;
+              _wantsDebtTarget = false;
+            }
+            final targetDebt = _mode == 'transfer'
+                ? payableDebts.where((d) => d.id == _debtId).firstOrNull
+                : null;
             final crossCurrency =
-                destination != null && destination.currency != source.currency;
+                targetDebt == null &&
+                destination != null &&
+                destination.currency != source.currency;
 
             final catType = _mode == 'income' ? 'income' : 'expense';
-            final categories =
-                allCategories.where((c) => c.type == catType).toList();
+            final categories = allCategories
+                .where((c) => c.type == catType)
+                .toList();
             if (_categoryId != null &&
                 !categories.any((c) => c.id == _categoryId)) {
               _categoryId = null;
@@ -703,19 +798,29 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                         tooltip: 'Jenis catatan lain',
                         icon: const Icon(Icons.more_horiz),
                         onSelected: (value) => setState(() {
-                          _mode = value;
                           _error = null;
+                          if (value == 'debt_payment') {
+                            _mode = 'transfer';
+                            _debtId = payableDebts.firstOrNull?.id;
+                          } else {
+                            _mode = value;
+                          }
                         }),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
+                        itemBuilder: (_) => [
+                          if (payableDebts.isNotEmpty)
+                            const PopupMenuItem(
+                              value: 'debt_payment',
+                              child: Text('Bayar utang'),
+                            ),
+                          const PopupMenuItem(
                             value: 'refund',
                             child: Text('Pengembalian dana'),
                           ),
-                          PopupMenuItem(
+                          const PopupMenuItem(
                             value: 'opening_balance',
                             child: Text('Saldo awal'),
                           ),
-                          PopupMenuItem(
+                          const PopupMenuItem(
                             value: 'adjustment',
                             child: Text('Koreksi saldo'),
                           ),
@@ -885,14 +990,15 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                             ],
                           ),
                         ],
-                        if (_mode == 'adjustment' && currentBalance != null) ...[
+                        if (_mode == 'adjustment' &&
+                            currentBalance != null) ...[
                           const SizedBox(height: 6),
                           Text(
                             adjustmentDelta == null
                                 ? 'Saldo tercatat: ${currentBalance.format()}'
                                 : adjustmentDelta == 0
-                                    ? 'Saldo tercatat sama: ${currentBalance.format()}'
-                                    : 'Tercatat ${currentBalance.format()} · Koreksi ${adjustmentDelta > 0 ? '+' : '−'}${Money(atomic: adjustmentDelta.abs(), currency: source.currency, minorUnit: source.minorUnit).format()}',
+                                ? 'Saldo tercatat sama: ${currentBalance.format()}'
+                                : 'Tercatat ${currentBalance.format()} · Koreksi ${adjustmentDelta > 0 ? '+' : '−'}${Money(atomic: adjustmentDelta.abs(), currency: source.currency, minorUnit: source.minorUnit).format()}',
                             style: const TextStyle(
                               fontSize: 12.5,
                               color: AppColors.mutedInk,
@@ -904,73 +1010,98 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                   ),
                   const SizedBox(height: 16),
                   if (_mode == 'transfer') ...[
-                    if (sortedAccounts.length < 2)
+                    if (sortedAccounts.length < 2 && payableDebts.isEmpty)
                       const AuthErrorNote(
                         message:
                             'Pindah dana butuh dua akun. Tambahkan akun lain di tab Akun & aset.',
                       )
                     else
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _TransferAccountCard(
-                            label: 'Dari akun',
-                            account: source,
-                            balance: balances[source.id],
-                            onTap: () async {
-                              final picked = await showAccountPickerSheet(
-                                context,
-                                accounts: sortedAccounts,
-                                selectedId: source.id,
-                                balances: balances,
-                                title: 'Pilih akun asal',
-                              );
-                              if (picked != null && mounted) {
-                                setState(() {
-                                  _accountId = picked.id;
-                                  if (_destinationAccountId == picked.id) {
-                                    _destinationAccountId = null;
-                                  }
-                                });
-                              }
-                            },
-                          ),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 8),
-                          child: Icon(
-                            Icons.arrow_forward,
-                            size: 20,
-                            color: AppColors.mutedInk,
-                          ),
-                        ),
-                        Expanded(
-                          child: _TransferAccountCard(
-                            label: 'Ke akun',
-                            account: destination,
-                            balance: destination == null
-                                ? null
-                                : balances[destination.id],
-                            onTap: () async {
-                              final picked = await showAccountPickerSheet(
-                                context,
-                                accounts: sortedAccounts
-                                    .where((a) => a.id != source.id)
-                                    .toList(),
-                                selectedId: destination?.id,
-                                balances: balances,
-                                title: 'Pilih akun tujuan',
-                              );
-                              if (picked != null && mounted) {
-                                setState(
-                                  () => _destinationAccountId = picked.id,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _TransferAccountCard(
+                              label: 'Dari akun',
+                              title: source.name,
+                              detail: balances[source.id]?.compact,
+                              onTap: () async {
+                                final picked = await showAccountPickerSheet(
+                                  context,
+                                  accounts: sortedAccounts,
+                                  selectedId: source.id,
+                                  balances: balances,
+                                  title: 'Pilih akun asal',
                                 );
-                              }
-                            },
+                                if (picked != null && mounted) {
+                                  setState(() {
+                                    _accountId = picked.id;
+                                    if (_destinationAccountId == picked.id) {
+                                      _destinationAccountId = null;
+                                    }
+                                  });
+                                }
+                              },
+                            ),
                           ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 8),
+                            child: Icon(
+                              Icons.arrow_forward,
+                              size: 20,
+                              color: AppColors.mutedInk,
+                            ),
+                          ),
+                          Expanded(
+                            child: _TransferAccountCard(
+                              label: targetDebt == null
+                                  ? 'Ke akun'
+                                  : 'Bayar utang',
+                              title: targetDebt?.name ?? destination?.name,
+                              detail: targetDebt != null
+                                  ? 'Sisa ${targetDebt.remaining.compact}'
+                                  : destination == null
+                                  ? null
+                                  : balances[destination.id]?.compact,
+                              onTap: () async {
+                                final picked = await showTransferTargetSheet(
+                                  context,
+                                  accounts: sortedAccounts
+                                      .where((a) => a.id != source.id)
+                                      .toList(),
+                                  debts: payableDebts,
+                                  selectedAccountId: targetDebt == null
+                                      ? destination?.id
+                                      : null,
+                                  selectedDebtId: targetDebt?.id,
+                                  balances: balances,
+                                );
+                                if (picked != null && mounted) {
+                                  setState(() {
+                                    _error = null;
+                                    if (picked.debt != null) {
+                                      _debtId = picked.debt!.id;
+                                    } else {
+                                      _debtId = null;
+                                      _destinationAccountId =
+                                          picked.account!.id;
+                                    }
+                                  });
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    if (targetDebt != null) ...[
+                      const SizedBox(height: 10),
+                      _DebtPayoffPreview(
+                        source: source,
+                        debt: targetDebt,
+                        amountAtomic: parseMoneyInput(
+                          _amount.text,
+                          source.minorUnit,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                     if (crossCurrency) ...[
                       const SizedBox(height: 12),
                       TextFormField(
@@ -1022,7 +1153,9 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                             },
                             style: TextButton.styleFrom(
                               minimumSize: const Size(48, 36),
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
                             ),
                             child: Text('Semua (${sortedAccounts.length})'),
                           ),
@@ -1132,7 +1265,9 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                       labelText: _mode == 'adjustment'
                           ? 'Alasan koreksi (opsional)'
                           : 'Keterangan',
-                      hintText: _mode == 'transfer'
+                      hintText: targetDebt != null
+                          ? 'Contoh: Cicilan Desember'
+                          : _mode == 'transfer'
                           ? 'Contoh: Isi kantong belanja'
                           : 'Contoh: Makan siang, Listrik, Gaji',
                     ),
@@ -1146,14 +1281,16 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                         _QuickChoiceChip(
                           label: 'Hari ini',
                           selected: isToday,
-                          onTap: () => setState(() => _occurredAt = DateTime.now()),
+                          onTap: () =>
+                              setState(() => _occurredAt = DateTime.now()),
                         ),
                         _QuickChoiceChip(
                           label: 'Kemarin',
                           selected: isYesterday,
                           onTap: () => setState(
-                            () => _occurredAt =
-                                DateTime.now().subtract(const Duration(days: 1)),
+                            () => _occurredAt = DateTime.now().subtract(
+                              const Duration(days: 1),
+                            ),
                           ),
                         ),
                         _QuickChoiceChip(
@@ -1185,7 +1322,11 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                     ),
                     onPressed: _saving
                         ? null
-                        : () => _submit(sortedAccounts, allCategories),
+                        : () => _submit(
+                            sortedAccounts,
+                            allCategories,
+                            payableDebts,
+                          ),
                     child: _saving
                         ? const SizedBox(
                             width: 20,
@@ -1196,7 +1337,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                             ),
                           )
                         : Text(
-                            _submitLabel,
+                            targetDebt != null ? 'Bayar utang' : _submitLabel,
                             style: const TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 15,
@@ -1231,13 +1372,13 @@ class _ModeSegment extends StatelessWidget {
     final bg = !selected
         ? Colors.transparent
         : accentClay
-            ? FinanceColors.apricot
-            : FinanceColors.sage;
+        ? FinanceColors.apricot
+        : FinanceColors.sage;
     final fg = !selected
         ? AppColors.mutedInk
         : accentClay
-            ? AppColors.deepClay
-            : AppColors.forest;
+        ? AppColors.deepClay
+        : AppColors.forest;
     return Material(
       color: bg,
       borderRadius: BorderRadius.circular(10),
@@ -1326,14 +1467,14 @@ class _QuickChoiceChip extends StatelessWidget {
 class _TransferAccountCard extends StatelessWidget {
   const _TransferAccountCard({
     required this.label,
-    required this.account,
-    required this.balance,
+    required this.title,
+    required this.detail,
     required this.onTap,
   });
 
   final String label;
-  final LedgerAccount? account;
-  final Money? balance;
+  final String? title;
+  final String? detail;
   final VoidCallback onTap;
 
   @override
@@ -1362,19 +1503,21 @@ class _TransferAccountCard extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                account?.name ?? 'Pilih akun',
+                title ?? 'Pilih tujuan',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: 14,
-                  color: account == null ? AppColors.deepClay : AppColors.ink,
+                  color: title == null ? AppColors.deepClay : AppColors.ink,
                 ),
               ),
-              if (balance != null) ...[
+              if (detail != null) ...[
                 const SizedBox(height: 2),
                 Text(
-                  balance!.compact,
+                  detail!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.mutedInk,
@@ -1385,6 +1528,70 @@ class _TransferAccountCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// States both effects of paying a debt from an account before saving.
+class _DebtPayoffPreview extends StatelessWidget {
+  const _DebtPayoffPreview({
+    required this.source,
+    required this.debt,
+    required this.amountAtomic,
+  });
+
+  final LedgerAccount source;
+  final DebtItem debt;
+  final int? amountAtomic;
+
+  @override
+  Widget build(BuildContext context) {
+    final amount = amountAtomic ?? 0;
+    final over = amount > debt.remaining.atomic;
+    final after = Money(
+      atomic: (debt.remaining.atomic - amount).clamp(0, debt.remaining.atomic),
+      currency: debt.remaining.currency,
+      minorUnit: debt.remaining.minorUnit,
+    );
+    // Keep "Rp" on the same line as its number when the sentence wraps.
+    String money(Money m) => m.format().replaceAll(' ', '\u00A0');
+    final String text;
+    if (amount <= 0) {
+      text =
+          'Saldo ${source.name} berkurang, sisa utang ke ${debt.counterparty} ikut berkurang.';
+    } else if (over) {
+      text = 'Melebihi sisa utang ${money(debt.remaining)}.';
+    } else if (after.atomic == 0) {
+      text = 'Utang ke ${debt.counterparty} lunas setelah ini.';
+    } else {
+      text = 'Sisa utang ke ${debt.counterparty} jadi ${money(after)}.';
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: over ? FinanceColors.warmClaySurface : FinanceColors.sage,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            over ? Icons.error_outline : Icons.handshake_outlined,
+            size: 18,
+            color: over ? AppColors.deepClay : AppColors.forest,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: over ? AppColors.deepClay : AppColors.forest,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
