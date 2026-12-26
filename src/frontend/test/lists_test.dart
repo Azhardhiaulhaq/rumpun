@@ -89,6 +89,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a household good goes to Stok and the snackbar leads there', (
+    tester,
+  ) async {
+    final backend = await _openLists(tester);
+    await tester.tap(find.text('Buat daftar pertama'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Belanja');
+    await tester.tap(find.text('Buat daftar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('atau Stok untuk sabun'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Tambah barang, mis. Telur 1 kg'),
+      'Sabun mandi 2 botol',
+    );
+    await tester.tap(find.byTooltip('Tambahkan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sabun mandi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sabun mandi masuk Stok'), findsOneWidget);
+    expect(backend.pantry, isEmpty);
+    expect(backend.stock.single['quantity'], 2);
+
+    await tester.tap(find.text('Sabun mandi'));
+    await tester.pumpAndSettle();
+    expect(backend.stock, isEmpty);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sabun mandi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lihat').last);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Pakai satu Sabun mandi'), findsOneWidget);
+  });
+
   testWidgets('edit an item and add a note', (tester) async {
     await _openLists(tester);
     await tester.tap(find.text('Buat daftar pertama'));
@@ -181,6 +215,9 @@ void main() {
     final pantryTab = find.text('Dapur');
     final shoppingBounds = tester.getRect(shoppingTab);
     final pantryBounds = tester.getRect(pantryTab);
+    final stockBounds = tester.getRect(find.text('Stok'));
+    expect(pantryBounds.right, lessThan(stockBounds.left));
+    expect(stockBounds.right, lessThanOrEqualTo(320));
     expect(shoppingBounds.center.dy, closeTo(pantryBounds.center.dy, 1));
     expect(shoppingBounds.right, lessThan(pantryBounds.left));
     expect(shoppingBounds.left, greaterThanOrEqualTo(0));
@@ -190,7 +227,11 @@ void main() {
     expect(find.text('Belum ada bahan tercatat.'), findsOneWidget);
     await tester.tap(shoppingTab);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Belanja bulanan untuk seminggu ke depan'));
+    await tester.scrollUntilVisible(
+      find.text('Belanja bulanan untuk seminggu ke depan'),
+      120,
+      scrollable: find.byType(Scrollable).hitTestable().last,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Belanja bulanan untuk seminggu ke depan'));
     await tester.pumpAndSettle();

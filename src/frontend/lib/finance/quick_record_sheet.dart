@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../api/auth_repository.dart';
 import '../api/models.dart';
 import '../main.dart';
+import '../receipts/receipt_entry.dart';
 import 'finance_tokens.dart';
 
 /// Opens the unified, single-sheet transaction recorder.
@@ -17,6 +18,9 @@ Future<bool> showQuickRecordSheet(
   String initialMode = 'expense',
   String? initialAccountId,
   bool preferDebtTarget = false,
+  int? initialAmountAtomic,
+  String? initialDescription,
+  DateTime? initialDate,
 }) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
@@ -31,6 +35,9 @@ Future<bool> showQuickRecordSheet(
       initialMode: initialMode,
       initialAccountId: initialAccountId,
       preferDebtTarget: preferDebtTarget,
+      initialAmountAtomic: initialAmountAtomic,
+      initialDescription: initialDescription,
+      initialDate: initialDate,
     ),
   );
   return saved == true;
@@ -43,6 +50,9 @@ class QuickRecordSheet extends StatefulWidget {
     this.initialMode = 'expense',
     this.initialAccountId,
     this.preferDebtTarget = false,
+    this.initialAmountAtomic,
+    this.initialDescription,
+    this.initialDate,
   });
 
   final AuthRepository auth;
@@ -51,6 +61,11 @@ class QuickRecordSheet extends StatefulWidget {
 
   /// Opens Pindah aimed at the first active debt, for "Bayar utang" entry points.
   final bool preferDebtTarget;
+
+  /// Prefills from a saved grocery receipt; the person still picks and saves.
+  final int? initialAmountAtomic;
+  final String? initialDescription;
+  final DateTime? initialDate;
 
   @override
   State<QuickRecordSheet> createState() => _QuickRecordSheetState();
@@ -87,6 +102,11 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
   void initState() {
     super.initState();
     _accountId = widget.initialAccountId;
+    if (widget.initialAmountAtomic case final amount?) {
+      _amount.text = formatThousands('$amount');
+    }
+    _description.text = widget.initialDescription ?? '';
+    _occurredAt = widget.initialDate ?? _occurredAt;
     _data = _load();
     _amount.addListener(_onAmountChanged);
   }
@@ -185,6 +205,21 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                 ),
                 onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
               ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.receipt_long_outlined,
+                  color: AppColors.forest,
+                ),
+                title: const Text(
+                  'Struk belanja, sekalian isi Dapur dan Stok',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _scanGroceries();
+                },
+              ),
             ],
           ),
         ),
@@ -270,6 +305,11 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
         });
       }
     }
+  }
+
+  Future<void> _scanGroceries() async {
+    final result = await openGroceryScan(context, widget.auth);
+    if (result.expenseRecorded && mounted) Navigator.pop(context, true);
   }
 
   void _addShortcut(int delta, int minorUnit) {

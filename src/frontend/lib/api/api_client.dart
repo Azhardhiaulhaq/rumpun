@@ -62,6 +62,27 @@ class ApiClient {
     timeout: timeout,
   );
 
+  Future<Object?> stockRequest(
+    String method,
+    String path,
+    String accessToken, {
+    Map<String, dynamic>? body,
+  }) => _raw(method, '/stock$path', body, accessToken: accessToken);
+
+  /// [timeout] covers uploading several photos and the model reading them.
+  Future<Object?> groceryReceiptRequest(
+    String path,
+    String accessToken, {
+    required Map<String, dynamic> body,
+    Duration? timeout,
+  }) => _raw(
+    'POST',
+    '/receipts/groceries$path',
+    body,
+    accessToken: accessToken,
+    timeout: timeout,
+  );
+
   Future<Map<String, dynamic>> post(
     String path,
     Map<String, dynamic> body, {

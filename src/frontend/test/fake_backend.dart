@@ -348,28 +348,342 @@ class FakeBackend {
       final clientId = 'list-item-${item['id']}';
       if (list['kind'] == 'checklist' && checked != wasChecked) {
         if (checked) {
-          if (!pantry.any((entry) => entry['client_id'] == clientId)) {
-            pantry.add({
-              'id': 'pantry-${++_pantrySeq}',
-              'client_id': clientId,
-              'name': item['text'],
-              'quantity': item['quantity'],
-              'storage': 'fridge',
-              'stored_on': pantryToday,
-              'use_by': null,
-              'note': item['note'],
-              'added_by': signedInName,
-              'created_at': '2026-10-30T10:00:00Z',
-            });
-          }
+          item['stored_in'] = _storePurchase(item, clientId);
         } else {
           pantry.removeWhere((entry) => entry['client_id'] == clientId);
+          _undoStockPurchase(clientId);
+          item['stored_in'] = null;
         }
       }
       item['checked'] = body['checked'];
       item['checked_by'] = body['checked'] == true ? signedInName : null;
     }
     return _json(item, 200);
+  }
+
+  /// Household goods, shaped like `src/backend/app/routers/stock.py`.
+  final List<Map<String, dynamic>> stock = [];
+  final Map<String, (String, num)> _stockMoves = {};
+  final List<Map<String, dynamic>> stockAdjustments = [];
+  int _stockSeq = 0;
+
+  /// Applies the next stock change, then loses the answer on the way back.
+  bool dropNextStockAnswer = false;
+
+  /// The server knows far more words; two are enough to test the routing.
+  static final _goods = RegExp('sabun|sampo|odol|tisu|deterjen');
+
+  Map<String, dynamic>? _stockNamed(String name) => stock
+      .where((s) => s['name'].toLowerCase() == name.toLowerCase())
+      .firstOrNull;
+
+  Map<String, dynamic> addStock(
+    String name, {
+    num quantity = 1,
+    num min = 0,
+    String unit = 'pcs',
+    String group = 'bath',
+    String? note,
+  }) {
+    final item = <String, dynamic>{
+      'id': 'goods-${++_stockSeq}',
+      'client_id': 'seed-$_stockSeq',
+      'name': name,
+      'group': group,
+      'quantity': quantity,
+      'unit': unit,
+      'min_quantity': min,
+      'note': note,
+      'added_by': signedInName,
+    };
+    stock.add(item);
+    return item;
+  }
+
+  Map<String, dynamic> _restock(
+    String name,
+    num quantity,
+    String clientId, {
+    String unit = 'pcs',
+    String group = 'other',
+    String? itemId,
+  }) {
+    final match =
+        stock.where((s) => s['id'] == itemId).firstOrNull ?? _stockNamed(name);
+    final item =
+        match ?? addStock(name, quantity: 0, unit: unit, group: group);
+    item['quantity'] = (item['quantity'] as num) + quantity;
+    _stockMoves[clientId] = (item['id'] as String, quantity);
+    return item;
+  }
+
+  String _storePurchase(Map<String, dynamic> item, String clientId) {
+    final name = item['text'] as String;
+    final linked = item['stock_item_id'] as String?;
+    if (linked != null ||
+        _stockNamed(name) != null ||
+        _goods.hasMatch(name.toLowerCase())) {
+      final count = RegExp(r'^\d+').stringMatch(item['quantity'] ?? '') ?? '1';
+      _restock(name, int.parse(count), clientId, itemId: linked);
+      return 'stock';
+    }
+    if (!pantry.any((entry) => entry['client_id'] == clientId)) {
+      pantry.add({
+        'id': 'pantry-${++_pantrySeq}',
+        'client_id': clientId,
+        'name': name,
+        'quantity': item['quantity'],
+        'storage': 'fridge',
+        'stored_on': pantryToday,
+        'use_by': null,
+        'note': item['note'],
+        'added_by': signedInName,
+        'created_at': '2026-10-30T10:00:00Z',
+      });
+    }
+    return 'pantry';
+  }
+
+  void _undoStockPurchase(String clientId) {
+    final move = _stockMoves.remove(clientId);
+    final item = stock.where((s) => s['id'] == move?.$1).firstOrNull;
+    if (move == null || item == null) return;
+    item['quantity'] = (item['quantity'] as num) - move.$2;
+    if (item['quantity'] == 0) stock.remove(item);
+  }
+
+  Map<String, dynamic> _stockItemJson(Map<String, dynamic> item) {
+    Map<String, dynamic>? onList;
+    for (final list in lists) {
+      for (final row in (list['items'] as List).cast<Map<String, dynamic>>()) {
+        if (row['checked'] != true &&
+            (row['stock_item_id'] == item['id'] ||
+                row['text'] == item['name'])) {
+          onList = {'id': list['id'], 'name': list['name']};
+        }
+      }
+    }
+    return {...item, 'on_list': onList};
+  }
+
+  Map<String, dynamic> _stockJson() {
+    int rank(Map<String, dynamic> i) => i['quantity'] <= 0
+        ? 0
+        : i['quantity'] <= i['min_quantity']
+        ? 1
+        : 2;
+    final sorted = [...stock]
+      ..sort((a, b) {
+        final byStatus = rank(a).compareTo(rank(b));
+        return byStatus != 0
+            ? byStatus
+            : (a['name'] as String).compareTo(b['name'] as String);
+      });
+    final target = lists.where((l) => l['kind'] == 'checklist').firstOrNull;
+    return {
+      'items': sorted.map(_stockItemJson).toList(),
+      'shopping_list': target == null
+          ? null
+          : {'id': target['id'], 'name': target['name']},
+    };
+  }
+
+  http.Response _stockRoute(String method, String path, String rawBody) {
+    final parts = path.split('/stock').last.split('/')
+      ..removeWhere((p) => p.isEmpty);
+    final body = rawBody.isEmpty
+        ? <String, dynamic>{}
+        : jsonDecode(rawBody) as Map<String, dynamic>;
+    if (parts.isEmpty && method == 'GET') return _json(_stockJson(), 200);
+    if (parts.isEmpty) {
+      final replay = stock
+          .where((s) => s['client_id'] == body['client_id'])
+          .firstOrNull;
+      if (replay != null) return _json(_stockItemJson(replay), 201);
+      if (_stockNamed(body['name'] as String) != null) {
+        return _error(409, 'stock_name_taken', '${body['name']} sudah ada.');
+      }
+      final item = addStock(
+        body['name'] as String,
+        quantity: body['quantity'] as num,
+        min: body['min_quantity'] as num,
+        unit: body['unit'] as String,
+        group: body['group'] as String? ?? 'other',
+        note: body['note'] as String?,
+      )..['client_id'] = body['client_id'];
+      return _json(_stockItemJson(item), 201);
+    }
+    if (parts.first == 'to-list') {
+      final ids = (body['item_ids'] as List?)?.cast<String>();
+      final chosen = stock
+          .where(
+            (s) =>
+                _stockItemJson(s)['on_list'] == null &&
+                (ids?.contains(s['id']) ??
+                    (s['quantity'] as num) <= (s['min_quantity'] as num)),
+          )
+          .toList();
+      var target = lists.where((l) => l['kind'] == 'checklist').firstOrNull;
+      if (target == null && chosen.isNotEmpty) {
+        target = <String, dynamic>{
+          'id': 'list-${++_listSeq}',
+          'name': 'Belanja rumah',
+          'kind': 'checklist',
+          'version': 1,
+          'body': '',
+          'created_by': signedInName,
+          'items': <Map<String, dynamic>>[],
+        };
+        lists.insert(0, target);
+      }
+      for (final item in chosen) {
+        (target!['items'] as List).add(<String, dynamic>{
+          'id': 'row-${item['id']}',
+          'client_id': 'row-${item['id']}',
+          'text': item['name'],
+          'quantity': null,
+          'note': null,
+          'checked': false,
+          'checked_by': null,
+          'added_by': signedInName,
+          'stock_item_id': item['id'],
+        });
+      }
+      return _json({
+        'list': target == null
+            ? null
+            : {'id': target['id'], 'name': target['name']},
+        'added': [for (final item in chosen) item['name']],
+        ..._stockJson(),
+      }, 200);
+    }
+    if (parts.first == 'from-pantry') {
+      final source = pantry
+          .where((p) => p['id'] == body['pantry_item_id'])
+          .firstOrNull;
+      if (source == null) return _error(404, 'pantry_item_not_found', 'Gone');
+      pantry.remove(source);
+      final item = _restock(
+        source['name'] as String,
+        1,
+        source['client_id'] as String,
+      );
+      return _json(_stockItemJson(item), 201);
+    }
+    final item = stock.where((s) => s['id'] == parts.first).firstOrNull;
+    if (item == null) {
+      return _error(404, 'stock_item_not_found', 'Barang ini sudah dihapus.');
+    }
+    if (method == 'DELETE') {
+      stock.remove(item);
+      return http.Response('', 204);
+    }
+    if (parts.length > 1) {
+      stockAdjustments.add({...body, 'item': item['name']});
+      final key = body['client_id'] as String;
+      if (!_stockMoves.containsKey(key)) {
+        final before = item['quantity'] as num;
+        final after = before + (body['delta'] as num);
+        item['quantity'] = after < 0 ? 0 : after;
+        _stockMoves[key] = (item['id'] as String, body['delta'] as num);
+      }
+      if (dropNextStockAnswer) {
+        dropNextStockAnswer = false;
+        throw const SocketException('Connection reset');
+      }
+      return _json(_stockItemJson(item), 200);
+    }
+    if (body.containsKey('quantity') &&
+        item['quantity'] != body['expected_quantity']) {
+      return _error(409, 'stock_conflict', 'Jumlahnya baru saja diubah.');
+    }
+    for (final key in ['name', 'group', 'quantity', 'unit', 'note']) {
+      if (body.containsKey(key)) item[key] = body[key];
+    }
+    if (body.containsKey('min_quantity')) {
+      item['min_quantity'] = body['min_quantity'];
+    }
+    return _json(_stockItemJson(item), 200);
+  }
+
+  /// What reading a receipt answers; a (status, code, message) tuple fails.
+  Object receiptReply = const (503, 'receipt_parser_unavailable', 'Off');
+  Map<String, dynamic>? lastReceiptPhotos;
+  final List<Map<String, dynamic>> receiptSaves = [];
+  final Map<String, Map<String, dynamic>> _receipts = {};
+
+  /// Saves the next receipt, then loses the answer on the way back.
+  bool dropNextReceiptAnswer = false;
+
+  http.Response _groceryReceiptRoute(String path, String rawBody) {
+    final body = jsonDecode(rawBody) as Map<String, dynamic>;
+    if (path.endsWith('/parse')) {
+      lastReceiptPhotos = body;
+      return switch (receiptReply) {
+        (final int status, final String code, final String message) => _error(
+          status,
+          code,
+          message,
+        ),
+        final reply => _json(reply, 200),
+      };
+    }
+    receiptSaves.add(body);
+    final key = body['client_id'] as String;
+    final replay = _receipts[key];
+    if (replay != null) {
+      return jsonEncode(replay['request']) == rawBody
+          ? _json(replay['answer'] as Object, 201)
+          : _error(409, 'receipt_already_saved', 'Sudah tersimpan.');
+    }
+    final items = (body['items'] as List).cast<Map<String, dynamic>>();
+    final changed = <Map<String, dynamic>>[];
+    for (final (index, line) in items.indexed) {
+      if (line['destination'] == 'stock') {
+        final item = _restock(
+          line['name'] as String,
+          line['quantity'] as num,
+          'receipt-$key-$index',
+          unit: line['unit'] as String,
+          group: line['group'] as String? ?? 'other',
+          itemId: line['stock_item_id'] as String?,
+        );
+        changed.add({
+          'id': item['id'],
+          'name': item['name'],
+          'added': line['quantity'],
+          'quantity': item['quantity'],
+          'unit': item['unit'],
+        });
+      } else {
+        pantry.add({
+          'id': 'pantry-${++_pantrySeq}',
+          'client_id': 'receipt-$key-$index',
+          'name': line['name'],
+          'quantity': line['quantity'] == null
+              ? null
+              : '${line['quantity']} ${line['unit']}',
+          'storage': line['destination'],
+          'stored_on': body['purchased_on'] ?? pantryToday,
+          'use_by': null,
+          'note': null,
+          'added_by': signedInName,
+          'created_at': '2026-10-30T10:00:00Z',
+        });
+      }
+    }
+    final answer = {
+      'id': 'receipt-$key',
+      'pantry_count': items.length - changed.length,
+      'stock_count': changed.length,
+      'stock': changed,
+    };
+    _receipts[key] = {'request': body, 'answer': answer};
+    if (dropNextReceiptAnswer) {
+      dropNextReceiptAnswer = false;
+      throw const SocketException('Connection reset');
+    }
+    return _json(answer, 201);
   }
 
   /// In-memory pantry, shaped like the backend's `/pantry` routes.
@@ -505,6 +819,14 @@ class FakeBackend {
     if (path.contains('/api/v1/lists')) {
       final response = _lists(method, path, request.body);
       if (response != null) return response;
+    }
+
+    if (path.contains('/api/v1/stock')) {
+      return _stockRoute(method, path, request.body);
+    }
+
+    if (path.contains('/api/v1/receipts/groceries')) {
+      return _groceryReceiptRoute(path, request.body);
     }
 
     if (path.contains('/api/v1/pantry')) {

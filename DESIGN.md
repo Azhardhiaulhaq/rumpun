@@ -55,8 +55,10 @@ Purpose: Daftar and Dapur are about food and the household's kitchen, so they re
 - No food photography or generated illustrations: there are no real photos to show. Tunas appears only in empty and error states.
 - Motion: no staggered entrance animations or bounce; only check state changes and page transitions, disabled under reduced motion.
 - Controls 12px radius, blocks 16px, list rows square to the rules.
-- Daftar navigation is a compact, side-by-side inset selector, never stacked full-width underlines. Allocate two thirds to Belanja & catatan and one third to Dapur; labels wrap within their segment at larger text sizes. Sage fill, forest outline and bold text identify the selected segment without relying on colour alone. The neutral shared track groups the two views; no shadow or decorative icons.
+- Daftar navigation is a compact, side-by-side inset selector, never stacked full-width underlines. Belanja & catatan, Dapur, and Stok share the width 3:2:2; labels wrap between words and stop growing at 1.3x text so no word breaks inside its segment. Sage fill, forest outline and bold text identify the selected segment without relying on colour alone. The neutral shared track groups the three views; no shadow or decorative icons.
 - Dapur actions align to both page margins: full-width clay Cari ide masak is primary; full-width forest-outline Tambah bahan sits below as secondary. Both use 12px corners, 50–54px minimum height and natural text wrapping. No decorative cooking icon; the plus identifies ingredient creation. Disabled cooking uses readable muted ink on neutral until ingredients exist.
+- Stok follows Dapur's page: serif names, hairline rules, flat rows. Each row carries a 48px minus and plus beside the count, because using one is the daily action. Goods to buy come first, and rows keep their place until the next refresh so a second tap never lands on another item.
+- Pindai struk belanja is one neutral row, the same in all three views, and sits after the list in Stok. The review puts doubtful lines first and keeps one clay save button pinned; apricot blocks mark only what needs attention.
 
 ## Keuangan revamp direction (minimalist household ledger)
 

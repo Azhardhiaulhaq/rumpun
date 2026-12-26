@@ -52,6 +52,7 @@ class ListEntry {
     required this.checked,
     this.checkedBy,
     this.addedBy,
+    this.storedIn,
   });
 
   factory ListEntry.fromJson(Map<String, dynamic> json) => ListEntry(
@@ -62,6 +63,7 @@ class ListEntry {
     checked: json['checked'] as bool,
     checkedBy: json['checked_by'] as String?,
     addedBy: json['added_by'] as String?,
+    storedIn: json['stored_in'] as String?,
   );
 
   final String id;
@@ -71,6 +73,9 @@ class ListEntry {
   final bool checked;
   final String? checkedBy;
   final String? addedBy;
+
+  /// Where checking it put the purchase: 'pantry' or 'stock'.
+  final String? storedIn;
 
   ListEntry copyWith({bool? checked}) => ListEntry(
     id: id,
