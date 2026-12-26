@@ -7,6 +7,8 @@ import '../api/auth_repository.dart';
 import '../main.dart' show AppColors, describeAuthError;
 import '../pantry/cookbook.dart';
 import '../pantry/pantry_screen.dart';
+import '../receipts/receipt_entry.dart';
+import '../stock/stock_screen.dart';
 import '../tunas/tunas.dart';
 import 'grocery_groups.dart';
 import 'list_cover.dart';
@@ -28,16 +30,48 @@ class ListsScreen extends StatefulWidget {
   final String? openListId;
 
   @override
-  State<ListsScreen> createState() => _ListsScreenState();
+  State<ListsScreen> createState() => ListsScreenState();
 }
 
-class _ListsScreenState extends State<ListsScreen> {
+class ListsScreenState extends State<ListsScreen> {
   late final ListsRepository _repo = ListsRepository(widget.auth);
   late Future<List<ListSummary>> _lists = _repo.lists();
   final _pantryKey = GlobalKey<PantryScreenState>();
+  final _stockKey = GlobalKey<StockScreenState>();
   bool? _notify;
   int _tab = 0;
-  bool _pantryOpened = false;
+  final _visited = <int>{0};
+  late final _sections = <(String, Widget Function())>[
+    ('Belanja', _overview),
+    (
+      'Dapur',
+      () => PantryScreen(
+        key: _pantryKey,
+        auth: widget.auth,
+        canEdit: _canEdit,
+        onReceiptSaved: _receiptSaved,
+      ),
+    ),
+    (
+      'Stok',
+      () => StockScreen(
+        key: _stockKey,
+        auth: widget.auth,
+        canEdit: _canEdit,
+        onListsChanged: _refresh,
+        onReceiptSaved: _receiptSaved,
+      ),
+    ),
+  ];
+
+  void showShopping(String? id) {
+    _selectTab(0);
+    if (id != null) {
+      _open(id);
+    } else {
+      _refresh();
+    }
+  }
 
   bool get _canEdit =>
       !const {'viewer', 'child'}.contains(widget.auth.session?.household?.role);
@@ -66,11 +100,18 @@ class _ListsScreenState extends State<ListsScreen> {
   }
 
   void _selectTab(int tab) {
-    if (tab == 1 && _pantryOpened) _pantryKey.currentState?.refresh();
+    // A checked shopping item may have landed in either while it was hidden.
+    if (tab == 1) _pantryKey.currentState?.refresh();
+    if (tab == 2) _stockKey.currentState?.refresh();
     setState(() {
       _tab = tab;
-      if (tab == 1) _pantryOpened = true;
+      _visited.add(tab);
     });
+  }
+
+  void _receiptSaved() {
+    _pantryKey.currentState?.refresh();
+    _stockKey.currentState?.refresh();
   }
 
   Future<void> _open(String id) async {
@@ -83,6 +124,9 @@ class _ListsScreenState extends State<ListsScreen> {
           canEdit: _canEdit,
           onShowPantry: () {
             if (mounted) _selectTab(1);
+          },
+          onShowStock: () {
+            if (mounted) _selectTab(2);
           },
         ),
       ),
@@ -134,24 +178,20 @@ class _ListsScreenState extends State<ListsScreen> {
                 child: Text('Daftar', style: serif(30)),
               ),
             ),
-            _Tabs(
+            ListSegments(
               selected: _tab,
-              labels: const ['Belanja & catatan', 'Dapur'],
+              labels: [for (final section in _sections) section.$1],
               onSelect: _selectTab,
             ),
             Expanded(
               child: IndexedStack(
                 index: _tab,
                 children: [
-                  _overview(),
-                  if (_pantryOpened)
-                    PantryScreen(
-                      key: _pantryKey,
-                      auth: widget.auth,
-                      canEdit: _canEdit,
-                    )
-                  else
-                    const SizedBox.shrink(),
+                  for (final (index, section) in _sections.indexed)
+                    if (_visited.contains(index))
+                      section.$2()
+                    else
+                      const SizedBox.shrink(),
                 ],
               ),
             ),
@@ -177,6 +217,10 @@ class _ListsScreenState extends State<ListsScreen> {
             onCreate: _create,
           ),
           const SizedBox(height: 12),
+          if (_canEdit) ...[
+            ScanReceiptEntry(auth: widget.auth, onSaved: _receiptSaved),
+            const SizedBox(height: 16),
+          ],
         ];
         if (snapshot.hasError) {
           children.add(
@@ -235,8 +279,9 @@ class _ListsScreenState extends State<ListsScreen> {
   );
 }
 
-class _Tabs extends StatelessWidget {
-  const _Tabs({
+class ListSegments extends StatelessWidget {
+  const ListSegments({
+    super.key,
     required this.selected,
     required this.labels,
     required this.onSelect,
@@ -247,7 +292,7 @@ class _Tabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
     child: DecoratedBox(
       decoration: BoxDecoration(
         color: AppColors.paper,
@@ -262,7 +307,6 @@ class _Tabs extends StatelessWidget {
               for (final (index, label) in labels.indexed) ...[
                 if (index > 0) const SizedBox(width: 4),
                 Expanded(
-                  flex: index == 0 ? 2 : 1,
                   child: Semantics(
                     button: true,
                     selected: index == selected,
@@ -285,12 +329,15 @@ class _Tabs extends StatelessWidget {
                           constraints: const BoxConstraints(minHeight: 48),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
+                              horizontal: 4,
                               vertical: 10,
                             ),
                             child: Center(
                               child: Text(
                                 label,
+                                textScaler: MediaQuery.textScalerOf(
+                                  context,
+                                ).clamp(maxScaleFactor: 1.3),
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 14,
@@ -350,7 +397,10 @@ class _OverviewHeader extends StatelessWidget {
             style: apricotButton,
             onPressed: onCreate,
             icon: const Icon(Icons.add, size: 20),
-            label: const Text('Daftar baru'),
+            label: const Text(
+              'Daftar baru',
+              style: TextStyle(fontFamily: 'NotoSans'),
+            ),
           ),
       ],
     );
@@ -699,6 +749,7 @@ class ListDetailScreen extends StatefulWidget {
     required this.listId,
     required this.canEdit,
     this.onShowPantry,
+    this.onShowStock,
   });
   final ListsRepository repo;
   final String listId;
@@ -706,6 +757,9 @@ class ListDetailScreen extends StatefulWidget {
 
   /// Switches the Daftar tab to Dapur, offered after bought items move there.
   final VoidCallback? onShowPantry;
+
+  /// The same for Stok, where household goods go.
+  final VoidCallback? onShowStock;
 
   @override
   State<ListDetailScreen> createState() => _ListDetailScreenState();
@@ -814,19 +868,23 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
       HapticFeedback.selectionClick();
     }
     try {
-      await widget.repo.editItem(widget.listId, item.id, {'checked': checked});
+      final saved = await widget.repo.editItem(widget.listId, item.id, {
+        'checked': checked,
+      });
+      final inStock = saved.storedIn == 'stock';
+      final onShow = inStock ? widget.onShowStock : widget.onShowPantry;
       await _load();
       if (mounted && checked && !item.checked) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('${item.text} masuk Dapur'),
-            action: widget.onShowPantry == null
+            content: Text('${item.text} masuk ${inStock ? 'Stok' : 'Dapur'}'),
+            action: onShow == null
                 ? null
                 : SnackBarAction(
                     label: 'Lihat',
                     onPressed: () {
                       if (mounted) Navigator.of(context).pop();
-                      widget.onShowPantry!();
+                      onShow();
                     },
                   ),
           ),
@@ -891,7 +949,6 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
       _toast(error);
     }
   }
-
 
   Future<void> _saveBody() async {
     final detail = _detail;
@@ -1091,7 +1148,7 @@ class _ListDetailScreenState extends State<ListDetailScreen> {
           if (!isNote) ...[
             const SizedBox(height: 12),
             const Text(
-              'Centang belanjaan agar otomatis masuk Dapur. Batalkan centang untuk mengeluarkannya dari Dapur.',
+              'Centang belanjaan agar otomatis masuk Dapur, atau Stok untuk sabun dan kebutuhan rumah. Batalkan centang untuk mengeluarkannya lagi.',
               style: metaStyle,
             ),
           ],
@@ -1537,7 +1594,6 @@ class _Check extends StatelessWidget {
     ),
   );
 }
-
 
 /// "Telur 1 kg" becomes ("Telur", "1 kg"); "2 ikat bayam" becomes ("bayam", "2 ikat").
 (String, String?) splitQuantity(String input) {

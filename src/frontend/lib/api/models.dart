@@ -1274,8 +1274,7 @@ class DebtList {
   final Map<String, int> payableByCurrency;
   final Map<String, int> receivableByCurrency;
 
-  List<DebtItem> get activeItems =>
-      items.where((d) => !d.isSettled).toList();
+  List<DebtItem> get activeItems => items.where((d) => !d.isSettled).toList();
 }
 
 class CandidateRuleItem {

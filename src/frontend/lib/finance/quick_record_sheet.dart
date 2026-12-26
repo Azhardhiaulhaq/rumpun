@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../api/auth_repository.dart';
 import '../api/models.dart';
 import '../main.dart';
+import '../receipts/receipt_entry.dart';
 import 'finance_tokens.dart';
 
 /// Opens the unified, single-sheet transaction recorder.
@@ -17,6 +18,9 @@ Future<bool> showQuickRecordSheet(
   String initialMode = 'expense',
   String? initialAccountId,
   bool preferDebtTarget = false,
+  int? initialAmountAtomic,
+  String? initialDescription,
+  DateTime? initialDate,
 }) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
@@ -31,6 +35,9 @@ Future<bool> showQuickRecordSheet(
       initialMode: initialMode,
       initialAccountId: initialAccountId,
       preferDebtTarget: preferDebtTarget,
+      initialAmountAtomic: initialAmountAtomic,
+      initialDescription: initialDescription,
+      initialDate: initialDate,
     ),
   );
   return saved == true;
@@ -43,6 +50,9 @@ class QuickRecordSheet extends StatefulWidget {
     this.initialMode = 'expense',
     this.initialAccountId,
     this.preferDebtTarget = false,
+    this.initialAmountAtomic,
+    this.initialDescription,
+    this.initialDate,
   });
 
   final AuthRepository auth;
@@ -51,6 +61,11 @@ class QuickRecordSheet extends StatefulWidget {
 
   /// Opens Pindah aimed at the first active debt, for "Bayar utang" entry points.
   final bool preferDebtTarget;
+
+  /// Prefills from a saved grocery receipt; the person still picks and saves.
+  final int? initialAmountAtomic;
+  final String? initialDescription;
+  final DateTime? initialDate;
 
   @override
   State<QuickRecordSheet> createState() => _QuickRecordSheetState();
@@ -87,6 +102,11 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
   void initState() {
     super.initState();
     _accountId = widget.initialAccountId;
+    if (widget.initialAmountAtomic case final amount?) {
+      _amount.text = formatThousands('$amount');
+    }
+    _description.text = widget.initialDescription ?? '';
+    _occurredAt = widget.initialDate ?? _occurredAt;
     _data = _load();
     _amount.addListener(_onAmountChanged);
   }
@@ -185,6 +205,21 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                 ),
                 onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
               ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.receipt_long_outlined,
+                  color: AppColors.forest,
+                ),
+                title: const Text(
+                  'Struk belanja, sekalian isi Dapur dan Stok',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _scanGroceries();
+                },
+              ),
             ],
           ),
         ),
@@ -270,6 +305,11 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
         });
       }
     }
+  }
+
+  Future<void> _scanGroceries() async {
+    final result = await openGroceryScan(context, widget.auth);
+    if (result.expenseRecorded && mounted) Navigator.pop(context, true);
   }
 
   void _addShortcut(int delta, int minorUnit) {
@@ -755,9 +795,11 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                       Expanded(
                         child: Text(
                           _isPrimaryMode
-                              ? 'Catat transaksi'
+                              ? 'Catat'
                               : transactionTypeLabel(_mode),
-                          style: Theme.of(context).textTheme.headlineMedium,
+                          style: Theme.of(
+                            context,
+                          ).textTheme.headlineMedium?.copyWith(fontSize: 20),
                         ),
                       ),
                       TextButton.icon(
@@ -767,7 +809,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                         style: TextButton.styleFrom(
                           foregroundColor: AppColors.forest,
                           backgroundColor: FinanceColors.sage,
-                          minimumSize: const Size(48, 38),
+                          minimumSize: const Size(48, 48),
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -786,8 +828,9 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                                 size: 17,
                               ),
                         label: Text(
-                          _scanning ? 'Membaca...' : 'Scan',
+                          _scanning ? 'Membaca…' : 'Pindai',
                           style: const TextStyle(
+                            fontFamily: 'NotoSans',
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
                           ),
@@ -842,7 +885,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                       child: Row(
                         children: [
                           const Icon(
-                            Icons.auto_awesome,
+                            Icons.receipt_long_outlined,
                             size: 16,
                             color: AppColors.forest,
                           ),
@@ -974,7 +1017,8 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                               ])
                                 ActionChip(
                                   label: Text(label),
-                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.padded,
                                   backgroundColor: AppColors.surface,
                                   side: const BorderSide(
                                     color: AppColors.hairline,
@@ -1152,7 +1196,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                               }
                             },
                             style: TextButton.styleFrom(
-                              minimumSize: const Size(48, 36),
+                              minimumSize: const Size(48, 48),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                               ),
@@ -1226,9 +1270,12 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                         TextButton.icon(
                           onPressed: () => _quickCreateCategory(catType),
                           icon: const Icon(Icons.add, size: 17),
-                          label: const Text('Baru'),
+                          label: const Text(
+                            'Baru',
+                            style: TextStyle(fontFamily: 'NotoSans'),
+                          ),
                           style: TextButton.styleFrom(
-                            minimumSize: const Size(48, 36),
+                            minimumSize: const Size(48, 48),
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                           ),
                         ),
@@ -1339,6 +1386,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                         : Text(
                             targetDebt != null ? 'Bayar utang' : _submitLabel,
                             style: const TextStyle(
+                              fontFamily: 'NotoSans',
                               fontWeight: FontWeight.w700,
                               fontSize: 15,
                             ),
@@ -1386,13 +1434,12 @@ class _ModeSegment extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 48),
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
           child: Text(
             label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             style: TextStyle(
               fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
               color: fg,
@@ -1433,7 +1480,7 @@ class _QuickChoiceChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 42),
+          constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             child: Row(
@@ -1447,12 +1494,14 @@ class _QuickChoiceChip extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                 ],
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected ? AppColors.forest : AppColors.ink,
+                Flexible(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? AppColors.forest : AppColors.ink,
+                    ),
                   ),
                 ),
               ],

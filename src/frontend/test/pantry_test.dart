@@ -297,6 +297,25 @@ void main() {
     expect(find.text('Ide masak belum diaktifkan di server.'), findsOneWidget);
   });
 
+  testWidgets('soap stored as food moves to Stok', (tester) async {
+    final backend = await _openDaftar(
+      tester,
+      seed: (backend) => backend.pantry.add(_pantryItem('p1', 'Lifebuoy')),
+    );
+    await tester.tap(find.text('Dapur'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lifebuoy'));
+    await tester.pumpAndSettle();
+    final move = _inSheet(find.text('Bukan makanan, pindahkan ke Stok'));
+    await tester.ensureVisible(move);
+    await tester.pumpAndSettle();
+    await tester.tap(move);
+    await tester.pumpAndSettle();
+    expect(find.text('Lifebuoy pindah ke Stok.'), findsOneWidget);
+    expect(backend.pantry, isEmpty);
+    expect(backend.stock.single['name'], 'Lifebuoy');
+  });
+
   testWidgets('Dapur and recipes fit a 360 px phone with large text', (
     tester,
   ) async {
@@ -327,7 +346,7 @@ void main() {
     FlutterError.onError = previous;
     await tester.scrollUntilVisible(find.text('Habiskan segera'), 150, scrollable: _page);
     expect(find.text('Habiskan segera'), findsOneWidget);
-    await tester.ensureVisible(find.text('Cari ide masak'));
+    await tester.scrollUntilVisible(find.text('Cari ide masak'), -150, scrollable: _page);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cari ide masak'));
     await tester.pumpAndSettle();

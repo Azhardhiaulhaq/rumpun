@@ -22,7 +22,6 @@ from app.models import (
     TransactionCandidate,
     TransactionStatus,
 )
-from app.push import queue_budget_alerts
 from app.routers.transactions import _ensure_writer
 from app.schemas import (
     CategoryBudgetRequest,
@@ -152,8 +151,6 @@ def update_category(
     )
     try:
         db.flush()
-        if category.category_type == "expense" and "budget_atomic" in payload.model_fields_set:
-            queue_budget_alerts(db, auth.household, category, datetime.now(UTC))
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -286,8 +283,6 @@ def update_budget(
     if category.category_type != "expense":
         raise ApiError(422, "budget_only_expense", "Only spending categories can have a budget")
     category.budget_atomic = payload.budget_atomic
-    db.flush()
-    queue_budget_alerts(db, auth.household, category, datetime.now(UTC))
     db.commit()
     return _category_response(db, auth.household.id, category)
 

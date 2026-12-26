@@ -1,5 +1,14 @@
 # Rumpun Flutter prototype
 
+## 0.6.0+10 (2026-12-26)
+
+- Anggaran: one monthly cap split into pots that can cover several categories, with alerts at 90% and 100%.
+- Evaluasi mingguan: what went well, what went wrong, and what to watch, exported as PDF or CSV.
+- Stok rumah: household goods with quantities, low-stock marks, and one tap to the shopping list.
+- Pindai struk belanja: a photo of any store's receipt fills Dapur and Stok after a review.
+- Beranda puts money, pending reviews, and shopping first, and Keuangan shows all six views without scrolling sideways.
+- Tapping a notification opens the screen it is about, also when the app was closed.
+
 ## 0.5.1+9 (2026-12-03)
 
 - Pay a debt straight from an account: `Bayar utang` on the account sheet, a debt target in `Catat` → `Pindah`, and `Bayar utang` in the `⋯` menu. The account balance and the remaining debt drop together, with a preview of what is left.

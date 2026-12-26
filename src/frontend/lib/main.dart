@@ -9,7 +9,12 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'api/auth_repository.dart';
 import 'api/models.dart';
+import 'budget/budget_card.dart';
+import 'budget/budget_repository.dart';
+import 'budget/budget_screen.dart';
+import 'budget/weekly_review_screen.dart';
 import 'finance/bills_screen.dart';
+import 'finance/cashflow_summary.dart';
 import 'finance/debts_screen.dart';
 import 'finance/finance_tokens.dart';
 import 'finance/quick_record_sheet.dart';
@@ -97,6 +102,14 @@ String describeAuthError(Object error) {
         return 'Kategori itu tidak cocok untuk pengeluaran.';
       case 'category_required':
         return 'Tambahkan kategori pengeluaran dulu.';
+      case 'budget_not_set':
+        return 'Buat anggaran bulanan dulu supaya ada yang bisa dievaluasi.';
+      case 'budget_changed':
+        return 'Anggaran baru saja diubah anggota lain. Muat ulang dulu.';
+      case 'week_in_future':
+        return 'Minggu itu belum dimulai.';
+      case 'week_too_old':
+        return 'Pilih minggu yang lebih baru.';
       case 'list_read_only':
         return 'Peranmu hanya bisa melihat daftar, belum bisa mengubahnya.';
       case 'list_not_found':
@@ -193,7 +206,10 @@ class _RumpunAppState extends State<RumpunApp> {
   StreamSubscription<Uri>? _linkSubscription;
   PushNotifications? _push;
   String? _currentRoute;
-  bool _pendingGmailReturn = false;
+
+  /// Where a link or notification leads, kept until the app can go there. On
+  /// a cold start the splash screen would replace anything pushed too early.
+  ({String name, Object? arguments})? _pending;
   bool _navigationScheduled = false;
 
   @override
@@ -205,21 +221,7 @@ class _RumpunAppState extends State<RumpunApp> {
     if (widget.pushEnabled) {
       _push = PushNotifications(
         widget.auth,
-        onLocation: () {
-          if (widget.auth.isSignedIn) {
-            _navigatorKey.currentState?.pushNamed('/location');
-          }
-        },
-        onList: (listId) {
-          if (widget.auth.isSignedIn) {
-            _navigatorKey.currentState?.pushNamed('/lists', arguments: listId);
-          }
-        },
-        onReview: () {
-          if (widget.auth.isSignedIn) {
-            _navigatorKey.currentState?.pushNamed('/review');
-          }
-        },
+        onOpen: _openMessage,
         onForeground: (RemoteMessage message) {
           final context = _navigatorKey.currentContext;
           if (context == null || !widget.auth.isSignedIn) return;
@@ -230,21 +232,7 @@ class _RumpunAppState extends State<RumpunApp> {
               ),
               action: SnackBarAction(
                 label: 'Lihat',
-                onPressed: () {
-                  final kind = message.data['kind'];
-                  final navigator = _navigatorKey.currentState;
-                  if (kind == 'list_items') {
-                    navigator?.pushNamed(
-                      '/lists',
-                      arguments: message.data['list_id'],
-                    );
-                  } else if (kind == 'location_started' ||
-                      kind == 'location_arrival') {
-                    navigator?.pushNamed('/location');
-                  } else {
-                    navigator?.pushNamed('/review');
-                  }
-                },
+                onPressed: () => _openMessage(message.data),
               ),
             ),
           );
@@ -265,21 +253,31 @@ class _RumpunAppState extends State<RumpunApp> {
         (uri.host != 'gmail-connected' && uri.host != 'gmail-cancelled')) {
       return;
     }
-    _pendingGmailReturn = true;
-    _openPendingGmail();
+    _goTo('/gmail');
+  }
+
+  void _openMessage(Map<String, dynamic> data) {
+    final target = notificationTarget(data);
+    _goTo(target.name, target.arguments);
+  }
+
+  void _goTo(String name, [Object? arguments]) {
+    _pending = (name: name, arguments: arguments);
+    _openPending();
   }
 
   void _onRouteChanged(String? route) {
     _currentRoute = route;
-    _openPendingGmail();
+    _openPending();
   }
 
-  void _openPendingGmail() {
-    if (!_pendingGmailReturn || _navigationScheduled) return;
+  void _openPending() {
+    if (_pending == null || _navigationScheduled) return;
     _navigationScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _navigationScheduled = false;
-      if (!mounted || !_pendingGmailReturn || !widget.auth.isSignedIn) return;
+      final target = _pending;
+      if (!mounted || target == null || !widget.auth.isSignedIn) return;
       if (_currentRoute == null ||
           const {
             '/',
@@ -291,148 +289,26 @@ class _RumpunAppState extends State<RumpunApp> {
       }
       final navigator = _navigatorKey.currentState;
       if (navigator == null) return;
-      _pendingGmailReturn = false;
-      if (_currentRoute == '/gmail') {
-        navigator.pushReplacementNamed('/gmail');
+      _pending = null;
+      if (_currentRoute == target.name) {
+        navigator.pushReplacementNamed(
+          target.name,
+          arguments: target.arguments,
+        );
       } else {
-        navigator.pushNamed('/gmail');
+        navigator.pushNamed(target.name, arguments: target.arguments);
       }
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    const forest = Color(0xFF234B38);
-    const ink = Color(0xFF20251F);
-    const paper = Color(0xFFF5F7F5);
-    const cream = Colors.white;
-    const clay = Color(0xFFA44B2B);
-
-    final scheme = ColorScheme.fromSeed(
-      seedColor: forest,
-      brightness: Brightness.light,
-      primary: forest,
-      onPrimary: Colors.white,
-      secondary: clay,
-      onSecondary: Colors.white,
-      surface: cream,
-      onSurface: ink,
-      error: const Color(0xFF9F2D24),
-      onError: Colors.white,
-    );
-
     return MaterialApp(
       navigatorKey: _navigatorKey,
       navigatorObservers: [_navigationObserver],
       title: 'Rumpun',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: scheme,
-        scaffoldBackgroundColor: paper,
-        fontFamily: 'NotoSans',
-        textTheme: const TextTheme(
-          displayLarge: TextStyle(
-            fontFamily: 'NotoSans',
-            fontWeight: FontWeight.w700,
-            fontSize: 48,
-            height: 1.03,
-            letterSpacing: -1.2,
-          ),
-          headlineLarge: TextStyle(
-            fontFamily: 'NotoSans',
-            fontWeight: FontWeight.w700,
-            fontSize: 34,
-            height: 1.12,
-            letterSpacing: -0.5,
-          ),
-          headlineMedium: TextStyle(
-            fontFamily: 'NotoSans',
-            fontWeight: FontWeight.w700,
-            fontSize: 26,
-            height: 1.2,
-          ),
-          titleLarge: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 20,
-            height: 1.25,
-          ),
-          titleMedium: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 16,
-            height: 1.3,
-          ),
-          bodyLarge: TextStyle(fontSize: 16, height: 1.5),
-          bodyMedium: TextStyle(fontSize: 14, height: 1.45),
-          labelLarge: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: cream,
-          labelStyle: const TextStyle(color: Color(0xFF455047)),
-          hintStyle: const TextStyle(color: Color(0xFF59635B)),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 16,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFF7A837B)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFF7A837B)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: forest, width: 2),
-          ),
-          errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFF9F2D24), width: 1.5),
-          ),
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(44, 52),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            textStyle: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 15,
-            ),
-          ),
-        ),
-        outlinedButtonTheme: OutlinedButtonThemeData(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: ink,
-            minimumSize: const Size(44, 52),
-            side: const BorderSide(color: Color(0xFF5F6B61)),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            textStyle: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 15,
-            ),
-          ),
-        ),
-        textButtonTheme: TextButtonThemeData(
-          style: TextButton.styleFrom(
-            foregroundColor: forest,
-            minimumSize: const Size(44, 44),
-            textStyle: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-        ),
-        snackBarTheme: const SnackBarThemeData(
-          backgroundColor: ink,
-          contentTextStyle: TextStyle(color: Colors.white),
-          behavior: SnackBarBehavior.floating,
-        ),
-      ),
+      theme: rumpunTheme(),
       initialRoute: '/',
       routes: {
         '/': (_) => SplashScreen(auth: widget.auth),
@@ -443,6 +319,13 @@ class _RumpunAppState extends State<RumpunApp> {
         '/gmail': (_) => GmailConnectScreen(auth: widget.auth),
         '/location': (_) => AppShell(auth: widget.auth, initialIndex: 2),
         '/review': (_) => AppShell(auth: widget.auth, initialIndex: 1),
+        '/budget': (_) => BudgetScreen(auth: widget.auth),
+        '/budget-week': (context) => WeeklyReviewScreen(
+          auth: widget.auth,
+          week: ModalRoute.of(context)?.settings.arguments as DateTime?,
+        ),
+        '/bills': (_) =>
+            AppShell(auth: widget.auth, initialIndex: 1, initialFinanceTab: 5),
         '/lists': (context) => AppShell(
           auth: widget.auth,
           initialIndex: 3,
@@ -451,6 +334,137 @@ class _RumpunAppState extends State<RumpunApp> {
       },
     );
   }
+}
+
+ThemeData rumpunTheme() {
+  const forest = Color(0xFF234B38);
+  const ink = Color(0xFF20251F);
+  const paper = Color(0xFFF5F7F5);
+  const cream = Colors.white;
+  const clay = Color(0xFFA44B2B);
+
+  final scheme = ColorScheme.fromSeed(
+    seedColor: forest,
+    brightness: Brightness.light,
+    primary: forest,
+    onPrimary: Colors.white,
+    secondary: clay,
+    onSecondary: Colors.white,
+    surface: cream,
+    onSurface: ink,
+    error: const Color(0xFF9F2D24),
+    onError: Colors.white,
+  );
+
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: paper,
+    fontFamily: 'NotoSans',
+    textTheme: const TextTheme(
+      displayLarge: TextStyle(
+        fontFamily: 'NotoSans',
+        fontWeight: FontWeight.w700,
+        fontSize: 48,
+        height: 1.03,
+        letterSpacing: -1.2,
+      ),
+      headlineLarge: TextStyle(
+        fontFamily: 'NotoSans',
+        fontWeight: FontWeight.w700,
+        fontSize: 34,
+        height: 1.12,
+        letterSpacing: -0.5,
+      ),
+      headlineMedium: TextStyle(
+        fontFamily: 'NotoSans',
+        fontWeight: FontWeight.w700,
+        fontSize: 26,
+        height: 1.2,
+      ),
+      titleLarge: TextStyle(
+        fontWeight: FontWeight.w700,
+        fontSize: 20,
+        height: 1.25,
+      ),
+      titleMedium: TextStyle(
+        fontWeight: FontWeight.w700,
+        fontSize: 16,
+        height: 1.3,
+      ),
+      bodyLarge: TextStyle(fontSize: 16, height: 1.5),
+      bodyMedium: TextStyle(fontSize: 14, height: 1.45),
+      labelLarge: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: cream,
+      labelStyle: const TextStyle(color: Color(0xFF455047)),
+      hintStyle: const TextStyle(color: Color(0xFF59635B)),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFF7A837B)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFF7A837B)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: forest, width: 2),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFF9F2D24), width: 1.5),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(44, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: const TextStyle(
+          fontFamily: 'NotoSans',
+          fontWeight: FontWeight.w700,
+          fontSize: 15,
+        ),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: ink,
+        minimumSize: const Size(44, 52),
+        side: const BorderSide(color: Color(0xFF5F6B61)),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(
+          fontFamily: 'NotoSans',
+          fontWeight: FontWeight.w700,
+          fontSize: 15,
+        ),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: forest,
+        minimumSize: const Size(44, 44),
+        textStyle: const TextStyle(
+          fontFamily: 'NotoSans',
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ),
+    appBarTheme: const AppBarTheme(
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
+    ),
+    snackBarTheme: const SnackBarThemeData(
+      backgroundColor: ink,
+      contentTextStyle: TextStyle(color: Colors.white),
+      behavior: SnackBarBehavior.floating,
+    ),
+  );
 }
 
 class _GmailReturnObserver extends NavigatorObserver {
@@ -1383,11 +1397,15 @@ class AppShell extends StatefulWidget {
     super.key,
     required this.auth,
     this.initialIndex = 0,
+    this.initialFinanceTab = 2,
     this.openListId,
   });
 
   final AuthRepository auth;
   final int initialIndex;
+
+  /// The finance view shown when [initialIndex] is 1.
+  final int initialFinanceTab;
 
   /// A list to open straight away, from a list notification.
   final String? openListId;
@@ -1400,11 +1418,23 @@ class _AppShellState extends State<AppShell> {
   late int _index = widget.initialIndex;
   // Kept alive after the first visit so scroll position survives tab changes.
   late bool _listsOpened = widget.initialIndex == 3;
+  late bool _financeOpened = widget.initialIndex == 1;
+  late int _initialFinanceTab = widget.initialIndex == 1
+      ? widget.initialFinanceTab
+      : 0;
+  final _listsKey = GlobalKey<ListsScreenState>();
   final _financeKey = GlobalKey<FinanceScreenState>();
 
   void _openFinance(int destination) {
-    setState(() => _index = 1);
-    _financeKey.currentState?.select(destination);
+    setState(() {
+      _index = 1;
+      _financeOpened = true;
+      _initialFinanceTab = destination;
+    });
+    _financeKey.currentState?.select(
+      destination,
+      month: destination == 5 ? currentMonthParam() : null,
+    );
   }
 
   @override
@@ -1425,26 +1455,40 @@ class _AppShellState extends State<AppShell> {
           index: _index,
           children: [
             HouseholdHome(
+              active: _index == 0,
               auth: widget.auth,
               onFinance: _openFinance,
               onProfile: () => _showProfileSheet(context, widget.auth),
               onRecord: () => _showRecordChoice(context, widget.auth),
-              onLists: () => setState(() {
-                _index = 3;
-                _listsOpened = true;
-              }),
+              onLists: (id) {
+                setState(() {
+                  _index = 3;
+                  _listsOpened = true;
+                });
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  _listsKey.currentState?.showShopping(id);
+                });
+              },
             ),
-            FinanceScreen(
-              key: _financeKey,
-              auth: widget.auth,
-              initialDestination: widget.initialIndex == 1 ? 2 : 0,
-            ),
+            if (_financeOpened)
+              FinanceScreen(
+                key: _financeKey,
+                active: _index == 1,
+                auth: widget.auth,
+                initialDestination: _initialFinanceTab,
+              )
+            else
+              const SizedBox.shrink(),
             if (_index == 2)
               LocationScreen(auth: widget.auth)
             else
               const SizedBox.shrink(),
             if (_index == 3 || _listsOpened)
-              ListsScreen(auth: widget.auth, openListId: widget.openListId)
+              ListsScreen(
+                key: _listsKey,
+                auth: widget.auth,
+                openListId: widget.openListId,
+              )
             else
               const SizedBox.shrink(),
           ],
@@ -1452,7 +1496,9 @@ class _AppShellState extends State<AppShell> {
         bottomNavigationBar: RumpunNavBar(
           index: _index,
           onSelect: (value) => setState(() {
+            FocusManager.instance.primaryFocus?.unfocus();
             _index = value;
+            if (value == 1) _financeOpened = true;
             if (value == 3) _listsOpened = true;
           }),
         ),
@@ -1602,6 +1648,8 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.auth,
     this.financeOverview = false,
+    this.active = true,
+    this.revision = 0,
     this.onOpenDebts,
     this.onOpenBills,
     this.onOpenCategoryHistory,
@@ -1609,8 +1657,10 @@ class HomeScreen extends StatefulWidget {
 
   final AuthRepository auth;
   final bool financeOverview;
+  final bool active;
+  final int revision;
   final VoidCallback? onOpenDebts;
-  final VoidCallback? onOpenBills;
+  final ValueChanged<String>? onOpenBills;
   final void Function(String categoryId, String month)? onOpenCategoryHistory;
 
   @override
@@ -1625,6 +1675,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<Trends>? _trends;
   Future<MonthlySpending>? _spending;
   Future<MonthlyCashflow>? _cashflow;
+  Future<BudgetOverview>? _budget;
   Future<RecurringBillList>? _bills;
   Future<DebtList>? _debts;
   late String _selectedMonth = currentMonthParam();
@@ -1646,34 +1697,34 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<MonthlyCashflow> _loadCashflow() {
-    final request = widget.auth.monthlyCashflow(month: _selectedMonth).catchError(
-      (_) => MonthlyCashflow(
-        month: _selectedMonth,
-        currency: _household?.baseCurrency ?? 'IDR',
-        minorUnit: defaultMinorUnit(_household?.baseCurrency ?? 'IDR'),
-        incomeAtomic: 0,
-        expenseAtomic: 0,
-        netAtomic: 0,
-        debtPaidAtomic: 0,
-      ),
-    );
+    final request = widget.auth.monthlyCashflow(month: _selectedMonth);
+    unawaited(request.then<void>((_) {}, onError: (Object _) {}));
+    return request;
+  }
+
+  Future<BudgetOverview> _loadBudget() {
+    final request = BudgetRepository(
+      widget.auth,
+    ).overview(month: _selectedMonth);
     unawaited(request.then<void>((_) {}, onError: (Object _) {}));
     return request;
   }
 
   Future<RecurringBillList> _loadBills() {
-    final request = widget.auth.bills(month: _selectedMonth).catchError(
-      (_) => RecurringBillList(
-        month: _selectedMonth,
-        currency: _household?.baseCurrency ?? 'IDR',
-        minorUnit: defaultMinorUnit(_household?.baseCurrency ?? 'IDR'),
-        totalDueAtomic: 0,
-        totalPaidAtomic: 0,
-        remainingAtomic: 0,
-        unpaidCount: 0,
-        items: const [],
-      ),
-    );
+    final request = widget.auth
+        .bills(month: _selectedMonth)
+        .catchError(
+          (_) => RecurringBillList(
+            month: _selectedMonth,
+            currency: _household?.baseCurrency ?? 'IDR',
+            minorUnit: defaultMinorUnit(_household?.baseCurrency ?? 'IDR'),
+            totalDueAtomic: 0,
+            totalPaidAtomic: 0,
+            remainingAtomic: 0,
+            unpaidCount: 0,
+            items: const [],
+          ),
+        );
     unawaited(request.then<void>((_) {}, onError: (Object _) {}));
     return request;
   }
@@ -1703,8 +1754,18 @@ class _HomeScreenState extends State<HomeScreen> {
     _trends = _loadTrends();
     _spending = _loadSpending();
     _cashflow = _loadCashflow();
+    _budget = _loadBudget();
     _bills = _loadBills();
     _debts = _loadDebts();
+  }
+
+  @override
+  void didUpdateWidget(HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active &&
+        (!oldWidget.active || widget.revision != oldWidget.revision)) {
+      _reload();
+    }
   }
 
   void _stepMonth(int delta) {
@@ -1712,6 +1773,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _selectedMonth = stepMonthParam(_selectedMonth, delta);
       _spending = _loadSpending();
       _cashflow = _loadCashflow();
+      _budget = _loadBudget();
       _bills = _loadBills();
     });
   }
@@ -1727,6 +1789,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final nextTrends = _loadTrends();
     final nextSpending = _loadSpending();
     final nextCashflow = _loadCashflow();
+    final nextBudget = _loadBudget();
     final nextBills = _loadBills();
     final nextDebts = _loadDebts();
     setState(() {
@@ -1734,6 +1797,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _trends = nextTrends;
       _spending = nextSpending;
       _cashflow = nextCashflow;
+      _budget = nextBudget;
       _bills = nextBills;
       _debts = nextDebts;
     });
@@ -1743,6 +1807,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await nextTrends.then<void>((_) {}).catchError((Object _) {});
     await nextSpending.then<void>((_) {}).catchError((Object _) {});
     await nextCashflow.then<void>((_) {}).catchError((Object _) {});
+    await nextBudget.then<void>((_) {}).catchError((Object _) {});
     await nextBills.then<void>((_) {}).catchError((Object _) {});
     await nextDebts.then<void>((_) {}).catchError((Object _) {});
   }
@@ -1833,7 +1898,8 @@ class _HomeScreenState extends State<HomeScreen> {
             child: FutureBuilder<Dashboard>(
               future: _future,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
                   return const DataStateView(
                     icon: Icons.sync,
                     title: 'Mengambil catatan rumah',
@@ -1866,12 +1932,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: ListView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          20,
-          6,
-          20,
-          widget.financeOverview ? 96 : 30,
-        ),
+        padding: EdgeInsets.fromLTRB(20, 6, 20, 30),
         children: [
           if (widget.financeOverview)
             FutureBuilder<DebtList>(
@@ -1893,92 +1954,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   setState(() => _balanceVisible = !_balanceVisible),
             ),
           if (widget.financeOverview) ...[
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFE9DB),
-                    foregroundColor: AppColors.deepClay,
-                    minimumSize: const Size(48, 46),
-                  ),
-                  onPressed: () async {
-                    if (await _showRecordChoice(context, widget.auth) &&
-                        mounted) {
-                      await _reload();
-                    }
-                  },
-                  icon: const Icon(Icons.add, size: 19),
-                  label: const Text('Catat uang'),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 46),
-                  ),
-                  onPressed: () async {
-                    if (await _showTransfer(context, widget.auth) && mounted) {
-                      await _reload();
-                    }
-                  },
-                  icon: const Icon(Icons.swap_horiz, size: 19),
-                  label: const Text('Pindah dana'),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 46),
-                  ),
-                  onPressed: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => CategoryScreen(auth: widget.auth),
-                      ),
-                    );
-                    if (mounted) await _reload();
-                  },
-                  icon: const Icon(Icons.category_outlined, size: 19),
-                  label: const Text('Kategori'),
-                ),
-              ],
-            ),
-            if (_debts != null)
-              FutureBuilder<DebtList>(
-                future: _debts,
-                builder: (context, snapshot) {
-                  final debtData = snapshot.data;
-                  if (debtData == null || debtData.activeItems.isEmpty) {
-                    return const SizedBox.shrink();
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: ActiveDebtsSummaryCard(
-                      debts: debtData,
-                      baseCurrency: data.household.baseCurrency,
-                      visible: _balanceVisible,
-                      onOpen: widget.onOpenDebts ?? () {},
-                    ),
-                  );
-                },
-              ),
-            if (_bills != null)
-              FutureBuilder<RecurringBillList>(
-                future: _bills,
-                builder: (context, snapshot) {
-                  final billData = snapshot.data;
-                  if (billData == null || billData.unpaidCount == 0) {
-                    return const SizedBox.shrink();
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: UpcomingBillsCard(
-                      bills: billData,
-                      hideBalances: !_balanceVisible,
-                      onOpenBills: widget.onOpenBills ?? () {},
-                    ),
-                  );
-                },
-              ),
             const SizedBox(height: 16),
             Wrap(
               alignment: WrapAlignment.spaceBetween,
@@ -2036,8 +2011,15 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             if (_cashflow != null)
               FutureBuilder<MonthlyCashflow>(
+                key: ValueKey('cashflow-$_selectedMonth'),
                 future: _cashflow,
                 builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return TextButton(
+                      onPressed: _reload,
+                      child: const Text('Ringkasan belum termuat. Coba lagi'),
+                    );
+                  }
                   final cf = snapshot.data;
                   if (cf == null) return const SizedBox.shrink();
                   final pct = cf.savingsRateBps == null
@@ -2055,38 +2037,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _CashflowColumn(
-                                  label: 'Masuk',
-                                  value: _balanceVisible
-                                      ? cf.income.format()
-                                      : '••••••',
-                                  color: AppColors.forest,
-                                ),
-                              ),
-                              Expanded(
-                                child: _CashflowColumn(
-                                  label: 'Keluar',
-                                  value: _balanceVisible
-                                      ? cf.expense.format()
-                                      : '••••••',
-                                  color: AppColors.deepClay,
-                                ),
-                              ),
-                              Expanded(
-                                child: _CashflowColumn(
-                                  label: 'Sisa bulan',
-                                  value: _balanceVisible
-                                      ? cf.net.format(signed: true)
-                                      : '••••••',
-                                  color: cf.netAtomic >= 0
-                                      ? AppColors.forest
-                                      : AppColors.deepClay,
-                                ),
-                              ),
-                            ],
+                          CashflowSummary(
+                            income: _balanceVisible
+                                ? cf.income.format()
+                                : '••••••',
+                            expense: _balanceVisible
+                                ? cf.expense.format()
+                                : '••••••',
+                            net: _balanceVisible
+                                ? cf.net.format(signed: true)
+                                : '••••••',
+                            negative: cf.netAtomic < 0,
                           ),
                           if (pct != null || cf.debtPaidAtomic > 0) ...[
                             const SizedBox(height: 10),
@@ -2138,28 +2099,122 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
           ],
-          if (widget.financeOverview && _spending != null)
-            FutureBuilder<MonthlySpending>(
-              future: _spending,
+          if (widget.financeOverview && _budget != null)
+            FutureBuilder<BudgetOverview>(
+              key: ValueKey('budget-$_selectedMonth'),
+              future: _budget,
               builder: (context, snapshot) {
-                final spending = snapshot.data;
-                if (spending == null) return const SizedBox.shrink();
+                if (snapshot.hasError) {
+                  return TextButton(
+                    onPressed: _reload,
+                    child: const Text('Anggaran belum termuat. Coba lagi'),
+                  );
+                }
+                final budget = snapshot.data;
+                if (budget == null) return const SizedBox.shrink();
+                Future<void> open(Widget screen) async {
+                  await Navigator.of(
+                    context,
+                  ).push(MaterialPageRoute<void>(builder: (_) => screen));
+                  if (mounted) await _reload();
+                }
+
                 return Padding(
                   padding: const EdgeInsets.only(top: 14),
-                  child: BudgetMoodCard(
-                    spending: spending,
-                    onOpen: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => CategoryScreen(auth: widget.auth),
-                        ),
-                      );
-                      if (mounted) await _reload();
-                    },
+                  child: BudgetSummaryCard(
+                    budget: budget,
+                    hideAmounts: !_balanceVisible,
+                    onOpen: () => open(
+                      BudgetScreen(auth: widget.auth, month: budget.month),
+                    ),
+                    onReview: () => open(WeeklyReviewScreen(auth: widget.auth)),
                   ),
                 );
               },
             ),
+          if (widget.financeOverview) ...[
+            if (_debts != null)
+              FutureBuilder<DebtList>(
+                future: _debts,
+                builder: (context, snapshot) {
+                  final debtData = snapshot.data;
+                  if (debtData == null || debtData.activeItems.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: ActiveDebtsSummaryCard(
+                      debts: debtData,
+                      baseCurrency: data.household.baseCurrency,
+                      visible: _balanceVisible,
+                      onOpen: widget.onOpenDebts ?? () {},
+                    ),
+                  );
+                },
+              ),
+            if (_bills != null)
+              FutureBuilder<RecurringBillList>(
+                key: ValueKey('bills-$_selectedMonth'),
+                future: _bills,
+                builder: (context, snapshot) {
+                  final billData = snapshot.data;
+                  if (billData == null || billData.unpaidCount == 0) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: UpcomingBillsCard(
+                      bills: billData,
+                      hideBalances: !_balanceVisible,
+                      onOpenBills: () =>
+                          widget.onOpenBills?.call(billData.month),
+                    ),
+                  );
+                },
+              ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    textStyle: const TextStyle(
+                      fontFamily: "NotoSans",
+                      fontWeight: FontWeight.w700,
+                    ),
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: () async {
+                    if (await _showTransfer(context, widget.auth) && mounted) {
+                      await _reload();
+                    }
+                  },
+                  icon: const Icon(Icons.swap_horiz, size: 19),
+                  label: const Text('Pindah dana'),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    textStyle: const TextStyle(
+                      fontFamily: "NotoSans",
+                      fontWeight: FontWeight.w700,
+                    ),
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => CategoryScreen(auth: widget.auth),
+                      ),
+                    );
+                    if (mounted) await _reload();
+                  },
+                  icon: const Icon(Icons.category_outlined, size: 19),
+                  label: const Text('Kategori'),
+                ),
+              ],
+            ),
+          ],
           if (!widget.financeOverview) ...[
             const SizedBox(height: 18),
             Row(
@@ -2214,7 +2269,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (mounted) await _reload();
               },
               icon: const Icon(Icons.category_outlined),
-              label: const Text('Atur kategori & anggaran'),
+              label: const Text('Atur kategori'),
             ),
           ],
           const SizedBox(height: 20),
@@ -2272,49 +2327,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _CashflowColumn extends StatelessWidget {
-  const _CashflowColumn({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: AppColors.mutedInk,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: color,
-            fontFeatures: tabularNumbers,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// The headline figure. Forest on white so the one number that matters is the
-/// darkest thing on the screen; everything else defers to it.
 /// The headline figure, one card per currency the household holds.
 ///
 /// Currencies are separate cards rather than one sum, because adding rupiah to
@@ -3705,12 +3717,20 @@ class NetWorthPainter extends CustomPainter {
 }
 
 class ReviewScreen extends StatelessWidget {
-  const ReviewScreen({super.key, required this.auth});
+  const ReviewScreen({
+    super.key,
+    required this.auth,
+    this.active = true,
+    this.onChanged,
+  });
+  final bool active;
+  final VoidCallback? onChanged;
 
   final AuthRepository auth;
 
   @override
-  Widget build(BuildContext context) => ReviewInboxScreen(auth: auth);
+  Widget build(BuildContext context) =>
+      ReviewInboxScreen(auth: auth, active: active, onChanged: onChanged);
 }
 
 /// One proposed transaction. Confirm and reject are on the card because the
@@ -4906,10 +4926,8 @@ Future<bool> _showAddTransaction(
   return saved ?? false;
 }
 
-Future<bool> _showRecordChoice(
-  BuildContext context,
-  AuthRepository auth,
-) => showQuickRecordSheet(context, auth);
+Future<bool> _showRecordChoice(BuildContext context, AuthRepository auth) =>
+    showQuickRecordSheet(context, auth);
 
 Future<bool> _showTransfer(BuildContext context, AuthRepository auth) =>
     showQuickRecordSheet(context, auth, initialMode: 'transfer');

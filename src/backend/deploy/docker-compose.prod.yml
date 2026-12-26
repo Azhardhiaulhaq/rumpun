@@ -5,7 +5,11 @@
 # reverse tunnel or proxy on the same host publishes it over HTTPS.
 #
 # Configuration comes from deploy/.env.production next to this file (never
-# committed). See docs/server-deployment.md.
+# committed).
+# The name is fixed so that running compose from another folder or without -p
+# updates this stack instead of starting a second one beside it.
+name: rumpun
+
 x-backend: &backend
   build:
     context: ..

@@ -18,6 +18,7 @@ from app.errors import ApiError
 from app.routers import (
     auth,
     bills,
+    budget,
     candidates,
     categories,
     dashboard,
@@ -31,6 +32,7 @@ from app.routers import (
     onboarding,
     pantry,
     receipts,
+    stock,
     transactions,
 )
 
@@ -148,6 +150,7 @@ app.include_router(categories.router, prefix="/api/v1")
 app.include_router(dashboard.router, prefix="/api/v1")
 app.include_router(debts.router, prefix="/api/v1")
 app.include_router(bills.router, prefix="/api/v1")
+app.include_router(budget.router, prefix="/api/v1")
 app.include_router(receipts.router, prefix="/api/v1")
 app.include_router(candidates.router, prefix="/api/v1")
 app.include_router(transactions.router, prefix="/api/v1")
@@ -157,3 +160,4 @@ app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(location.router, prefix="/api/v1")
 app.include_router(lists.router, prefix="/api/v1")
 app.include_router(pantry.router, prefix="/api/v1")
+app.include_router(stock.router, prefix="/api/v1")

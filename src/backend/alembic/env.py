@@ -4,12 +4,14 @@ from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 from app import (  # noqa: F401
+    budget_models,
     debt_models,
     finance_extras_models,
     list_models,
     location_models,
     models,
     pantry_models,
+    stock_models,
 )
 from app.config import get_settings
 from app.database import Base

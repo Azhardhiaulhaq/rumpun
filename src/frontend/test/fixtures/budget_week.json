@@ -1,0 +1,274 @@
+{
+ "week_start": "2026-12-14",
+ "week_end": "2026-12-20",
+ "as_of": "2026-12-20",
+ "label": "14–20 Des 2026",
+ "complete": true,
+ "has_next": true,
+ "currency": "IDR",
+ "minor_unit": 0,
+ "verdict": "watch",
+ "headline": "Total aman, hemat Rp 914.677, tapi ada pos yang perlu dijaga.",
+ "spent_atomic": 1795000,
+ "share_atomic": 2709677,
+ "expected_atomic": 2709677,
+ "previous_spent_atomic": 2170000,
+ "usual_spent_atomic": 1810000,
+ "month": "2026-12",
+ "month_spent_atomic": 5415000,
+ "month_limit_atomic": 12000000,
+ "days": [
+  {
+   "date": "2026-12-14",
+   "label": "Sen",
+   "spent_atomic": 185000,
+   "future": false
+  },
+  {
+   "date": "2026-12-15",
+   "label": "Sel",
+   "spent_atomic": 0,
+   "future": false
+  },
+  {
+   "date": "2026-12-16",
+   "label": "Rab",
+   "spent_atomic": 1020000,
+   "future": false
+  },
+  {
+   "date": "2026-12-17",
+   "label": "Kam",
+   "spent_atomic": 95000,
+   "future": false
+  },
+  {
+   "date": "2026-12-18",
+   "label": "Jum",
+   "spent_atomic": 370000,
+   "future": false
+  },
+  {
+   "date": "2026-12-19",
+   "label": "Sab",
+   "spent_atomic": 125000,
+   "future": false
+  },
+  {
+   "date": "2026-12-20",
+   "label": "Min",
+   "spent_atomic": 0,
+   "future": false
+  }
+ ],
+ "pots": [
+  {
+   "id": "6fb92022-65a8-4da8-ab96-6ce4b9cd107d",
+   "name": "Makan",
+   "kind": "daily",
+   "spent_atomic": 185000,
+   "share_atomic": 677419,
+   "previous_spent_atomic": 530000,
+   "month_spent_atomic": 975000,
+   "month_limit_atomic": 3000000,
+   "status": "ok"
+  },
+  {
+   "id": "981bd757-04fa-4f15-93e0-f406b9c918a5",
+   "name": "Belanja + Pakaian",
+   "kind": "daily",
+   "spent_atomic": 1020000,
+   "share_atomic": 338710,
+   "previous_spent_atomic": 700000,
+   "month_spent_atomic": 1720000,
+   "month_limit_atomic": 1500000,
+   "status": "over"
+  },
+  {
+   "id": "668729c4-8ca6-4797-886c-1673bc77be8f",
+   "name": "Belanja dapur",
+   "kind": "daily",
+   "spent_atomic": 280000,
+   "share_atomic": 225806,
+   "previous_spent_atomic": 0,
+   "month_spent_atomic": 590000,
+   "month_limit_atomic": 1000000,
+   "status": "ok"
+  },
+  {
+   "id": "4b8f70c2-636b-4cac-9755-428b79c876ef",
+   "name": "Transportasi",
+   "kind": "daily",
+   "spent_atomic": 90000,
+   "share_atomic": 338710,
+   "previous_spent_atomic": 260000,
+   "month_spent_atomic": 590000,
+   "month_limit_atomic": 1500000,
+   "status": "ok"
+  },
+  {
+   "id": "36c747d8-411e-4ea8-8e5e-3252ce56e338",
+   "name": "Listrik, air, internet",
+   "kind": "monthly",
+   "spent_atomic": 0,
+   "share_atomic": 270968,
+   "previous_spent_atomic": 0,
+   "month_spent_atomic": 640000,
+   "month_limit_atomic": 1200000,
+   "status": "ok"
+  },
+  {
+   "id": "fe451970-6172-4a02-abf9-c8f905ba9123",
+   "name": "Jajan + Minuman",
+   "kind": "daily",
+   "spent_atomic": 95000,
+   "share_atomic": 180645,
+   "previous_spent_atomic": 210000,
+   "month_spent_atomic": 305000,
+   "month_limit_atomic": 800000,
+   "status": "ok"
+  },
+  {
+   "id": "fd33a0c8-1303-4259-a24c-170963252273",
+   "name": "Langganan",
+   "kind": "monthly",
+   "spent_atomic": 0,
+   "share_atomic": 135484,
+   "previous_spent_atomic": 320000,
+   "month_spent_atomic": 320000,
+   "month_limit_atomic": 600000,
+   "status": "ok"
+  },
+  {
+   "id": "8336a486-18c2-4d5a-ade8-d528d18506e9",
+   "name": "Sedekah",
+   "kind": "goal",
+   "spent_atomic": 0,
+   "share_atomic": 180645,
+   "previous_spent_atomic": 150000,
+   "month_spent_atomic": 150000,
+   "month_limit_atomic": 800000,
+   "status": "ok"
+  },
+  {
+   "id": "80e43e69-616d-4e7c-88f9-1901cce72136",
+   "name": "Laundry + Pulsa",
+   "kind": "daily",
+   "spent_atomic": 0,
+   "share_atomic": 90323,
+   "previous_spent_atomic": 0,
+   "month_spent_atomic": 0,
+   "month_limit_atomic": 400000,
+   "status": "ok"
+  },
+  {
+   "id": "74d1e501-8dac-4713-9106-d93de0052bbc",
+   "name": "Buffer / Lain-lain",
+   "kind": "daily",
+   "spent_atomic": 125000,
+   "share_atomic": 270968,
+   "previous_spent_atomic": 0,
+   "month_spent_atomic": 125000,
+   "month_limit_atomic": 1200000,
+   "status": "ok"
+  }
+ ],
+ "top_transactions": [
+  {
+   "id": "bf614ba2-04dc-440b-b331-b3b8415433b0",
+   "date": "2026-12-16",
+   "description": "Sepatu sekolah",
+   "pot_name": "Belanja + Pakaian",
+   "amount_atomic": 780000
+  },
+  {
+   "id": "f4401e18-8ac4-42e9-8ce0-818e8be7aa11",
+   "date": "2026-12-18",
+   "description": "Belanja mingguan",
+   "pot_name": "Belanja dapur",
+   "amount_atomic": 280000
+  },
+  {
+   "id": "ee720bd0-b49b-42f7-ae1a-596278c0dbe0",
+   "date": "2026-12-16",
+   "description": "Kemeja",
+   "pot_name": "Belanja + Pakaian",
+   "amount_atomic": 240000
+  },
+  {
+   "id": "251ed9d2-f424-4ac2-85e1-084a2c0903e1",
+   "date": "2026-12-14",
+   "description": "Bakmi",
+   "pot_name": "Makan",
+   "amount_atomic": 185000
+  },
+  {
+   "id": "a6c68282-6766-4a5e-a7ae-988e67f9f426",
+   "date": "2026-12-19",
+   "description": "Kado keponakan",
+   "pot_name": "Buffer / Lain-lain",
+   "amount_atomic": 125000
+  }
+ ],
+ "went_well": [
+  {
+   "code": "under_share",
+   "title": "Total belanja di bawah jatah",
+   "detail": "Terpakai Rp 1.795.000 dari jatah Rp 2.709.677 minggu ini.",
+   "pot_id": null
+  },
+  {
+   "code": "lower_than_previous",
+   "title": "Turun 17% dari minggu sebelumnya",
+   "detail": "Dari Rp 2.170.000 menjadi Rp 1.795.000.",
+   "pot_id": null
+  },
+  {
+   "code": "pot_saved",
+   "title": "Makan lebih hemat dari biasanya",
+   "detail": "Rp 185.000 minggu ini, biasanya sekitar Rp 395.000.",
+   "pot_id": "6fb92022-65a8-4da8-ab96-6ce4b9cd107d"
+  },
+  {
+   "code": "pot_saved",
+   "title": "Transportasi lebih hemat dari biasanya",
+   "detail": "Rp 90.000 minggu ini, biasanya sekitar Rp 250.000.",
+   "pot_id": "4b8f70c2-636b-4cac-9755-428b79c876ef"
+  },
+  {
+   "code": "pot_saved",
+   "title": "Jajan + Minuman lebih hemat dari biasanya",
+   "detail": "Rp 95.000 minggu ini, biasanya sekitar Rp 105.000.",
+   "pot_id": "fe451970-6172-4a02-abf9-c8f905ba9123"
+  }
+ ],
+ "went_wrong": [
+  {
+   "code": "pot_over",
+   "title": "Belanja + Pakaian lewat batas Des",
+   "detail": "Rp 1.720.000 dari Rp 1.500.000, lewat Rp 220.000. Terbesar: Sepatu sekolah Rp 780.000 (Rabu, 16 Des).",
+   "pot_id": "981bd757-04fa-4f15-93e0-f406b9c918a5"
+  }
+ ],
+ "watch": [
+  {
+   "code": "daily_allowance",
+   "title": "Maksimal Rp 598.636 per hari",
+   "detail": "Sisa Rp 6.585.000 untuk 11 hari sampai 31 Des.",
+   "pot_id": null
+  },
+  {
+   "code": "goal_behind",
+   "title": "Sedekah masih kurang Rp 650.000",
+   "detail": "Baru Rp 150.000 dari target Rp 800.000 bulan ini.",
+   "pot_id": "8336a486-18c2-4d5a-ade8-d528d18506e9"
+  },
+  {
+   "code": "bills_due",
+   "title": "1 tagihan jatuh tempo dalam 7 hari",
+   "detail": "Internet Rp 350.000 (24 Des).",
+   "pot_id": null
+  }
+ ],
+ "other_currencies": []
+}
