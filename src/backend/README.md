@@ -53,14 +53,13 @@ mypy app
 pytest
 ```
 
-To check the migration with SQLite's supported subset:
+Check migrations against a throwaway PostgreSQL, because older ones add constraints that SQLite cannot:
 
 ```bash
-RUMPUN_DATABASE_URL=sqlite:///migration-check.db alembic upgrade head
-RUMPUN_DATABASE_URL=sqlite:///migration-check.db alembic check
+docker run -d --rm --name rumpun-migcheck -e POSTGRES_PASSWORD=x -p 55432:5432 postgres:16-alpine
+export RUMPUN_DATABASE_URL=postgresql+psycopg://postgres:x@localhost:55432/postgres
+alembic upgrade head && alembic check
 ```
-
-PostgreSQL should be used for deployment migration validation because its enum and concurrency behavior are authoritative.
 
 ## API endpoints
 
