@@ -294,7 +294,7 @@ class _Verdict extends StatelessWidget {
   Widget build(BuildContext context) {
     final good = review.verdict == 'good';
     final previous = review.previousAtomic;
-    final average = review.averageAtomic;
+    final usual = review.usualAtomic;
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
       decoration: BoxDecoration(
@@ -334,7 +334,8 @@ class _Verdict extends StatelessWidget {
                 ),
                 TextSpan(
                   text:
-                      '  dari jatah ${review.money(review.shareAtomic).format()}',
+                      '  dari jatah ${review.money(review.shareAtomic).format()}'
+                          .replaceAll('Rp ', 'Rp\u00a0'),
                 ),
               ],
             ),
@@ -350,14 +351,14 @@ class _Verdict extends StatelessWidget {
             height: 10,
             track: Colors.white,
           ),
-          if (previous != null || average != null) ...[
+          if (previous != null || usual != null) ...[
             const SizedBox(height: 10),
             Text(
               [
                 if (previous != null)
                   'Minggu sebelumnya ${review.money(previous).format()}',
-                if (average != null)
-                  'biasanya sekitar ${review.money(average).format()}',
+                if (usual != null)
+                  'biasanya sekitar ${review.money(usual).format()}',
               ].join(', '),
               style: const TextStyle(
                 fontSize: 13,

@@ -25,6 +25,12 @@ class _PotField {
     : amount = TextEditingController(text: amount);
   final BudgetPotDraft draft;
   final TextEditingController amount;
+  final focus = FocusNode();
+
+  void dispose() {
+    amount.dispose();
+    focus.dispose();
+  }
 }
 
 class _BudgetEditorScreenState extends State<BudgetEditorScreen> {
@@ -56,7 +62,7 @@ class _BudgetEditorScreenState extends State<BudgetEditorScreen> {
   void dispose() {
     _limit.dispose();
     for (final pot in _pots) {
-      pot.amount.dispose();
+      pot.dispose();
     }
     super.dispose();
   }
@@ -74,6 +80,16 @@ class _BudgetEditorScreenState extends State<BudgetEditorScreen> {
 
   int get _shared =>
       _pots.fold(0, (total, pot) => total + (_parse(pot.amount) ?? 0));
+
+  /// Next on the keyboard goes from amount to amount, past the names between.
+  void _focusAfter(_PotField? field) {
+    final next = field == null ? 0 : _pots.indexOf(field) + 1;
+    if (next < _pots.length) {
+      _pots[next].focus.requestFocus();
+    } else {
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
+  }
 
   void _changed() => setState(() {
     _dirty = true;
@@ -129,6 +145,9 @@ class _BudgetEditorScreenState extends State<BudgetEditorScreen> {
     _PotField? field,
     List<SpendingCategory> categories,
   ) async {
+    // Closing the sheet hands focus back to the last field, which would bring
+    // the keyboard up over the list and send stray digits into an amount.
+    FocusManager.instance.primaryFocus?.unfocus();
     final result = await showModalBottomSheet<_PotResult>(
       context: context,
       isScrollControlled: true,
@@ -150,9 +169,7 @@ class _BudgetEditorScreenState extends State<BudgetEditorScreen> {
     if (result.delete) {
       setState(() => _pots.remove(field));
       // The field may still be mounted for the frame being replaced.
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => field!.amount.dispose(),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) => field!.dispose());
     } else {
       for (final pot in _pots) {
         if (pot != field) pot.draft.categoryIds.removeAll(result.categoryIds);
@@ -266,6 +283,8 @@ class _BudgetEditorScreenState extends State<BudgetEditorScreen> {
                   if (widget.budget.minorUnit == 0) const ThousandsFormatter(),
                 ],
                 onChanged: (_) => _changed(),
+                textInputAction: TextInputAction.next,
+                onEditingComplete: () => _focusAfter(null),
                 style: const TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.w700,
@@ -296,6 +315,7 @@ class _BudgetEditorScreenState extends State<BudgetEditorScreen> {
                   minorUnit: widget.budget.minorUnit,
                   caption: _caption(pot.draft, names, claimed),
                   onChanged: _changed,
+                  onNext: () => _focusAfter(pot),
                   onOpen: () => _editPot(pot, categories),
                 ),
               const SizedBox(height: 12),
@@ -397,6 +417,7 @@ class _PotEditorRow extends StatelessWidget {
     required this.minorUnit,
     required this.caption,
     required this.onChanged,
+    required this.onNext,
     required this.onOpen,
   });
 
@@ -405,6 +426,7 @@ class _PotEditorRow extends StatelessWidget {
   final int minorUnit;
   final String caption;
   final VoidCallback onChanged;
+  final VoidCallback onNext;
   final VoidCallback onOpen;
 
   @override
@@ -465,6 +487,8 @@ class _PotEditorRow extends StatelessWidget {
           child: TextField(
             key: ValueKey('budget-pot-${field.draft.name}'),
             controller: field.amount,
+            focusNode: field.focus,
+            onEditingComplete: onNext,
             keyboardType: TextInputType.number,
             textAlign: TextAlign.end,
             textInputAction: TextInputAction.next,

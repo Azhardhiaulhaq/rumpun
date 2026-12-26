@@ -455,6 +455,10 @@ ThemeData rumpunTheme() {
         ),
       ),
     ),
+    appBarTheme: const AppBarTheme(
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
+    ),
     snackBarTheme: const SnackBarThemeData(
       backgroundColor: ink,
       contentTextStyle: TextStyle(color: Colors.white),

@@ -533,7 +533,7 @@ def test_a_calm_week(home: Home, on) -> None:  # type: ignore[no-untyped-def]
     assert review["spent_atomic"] == 100_000
     assert review["share_atomic"] == 700_000
     assert review["previous_spent_atomic"] == 300_000
-    assert review["average_spent_atomic"] == 300_000
+    assert review["usual_spent_atomic"] == 300_000
     assert [d["spent_atomic"] for d in review["days"]] == [0, 100_000, 0, 0, 0, 0, 0]
     assert codes(review["went_well"]) == [
         "under_share",
@@ -543,6 +543,18 @@ def test_a_calm_week(home: Home, on) -> None:  # type: ignore[no-untyped-def]
     ]
     assert review["went_wrong"] == []
     assert codes(review["watch"]) == ["daily_allowance"]
+
+
+def test_one_huge_purchase_does_not_redefine_a_usual_week(home: Home, on) -> None:  # type: ignore[no-untyped-def]
+    on(date(2026, 10, 13))
+    home.plan()
+    for week in range(4):
+        home.spend("Makan", 300_000, date(2026, 9, 9) + timedelta(weeks=week))
+    home.spend("Makan", 380_000_000, date(2026, 9, 10))
+    home.spend("Makan", 320_000, date(2026, 10, 6))
+    review = home.week(date(2026, 10, 8))
+    assert review["usual_spent_atomic"] == 300_000
+    assert "pot_saved" not in codes(review["went_well"])
 
 
 def test_a_week_that_went_wrong_names_the_cause(home: Home, on) -> None:  # type: ignore[no-untyped-def]

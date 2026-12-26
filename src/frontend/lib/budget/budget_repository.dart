@@ -305,7 +305,7 @@ class WeeklyReview {
     required this.spentAtomic,
     required this.shareAtomic,
     this.previousAtomic,
-    this.averageAtomic,
+    this.usualAtomic,
     required this.month,
     required this.monthSpentAtomic,
     required this.monthLimitAtomic,
@@ -335,7 +335,7 @@ class WeeklyReview {
       spentAtomic: json['spent_atomic'] as int,
       shareAtomic: json['share_atomic'] as int,
       previousAtomic: json['previous_spent_atomic'] as int?,
-      averageAtomic: json['average_spent_atomic'] as int?,
+      usualAtomic: json['usual_spent_atomic'] as int?,
       month: json['month'] as String,
       monthSpentAtomic: json['month_spent_atomic'] as int,
       monthLimitAtomic: json['month_limit_atomic'] as int,
@@ -370,7 +370,7 @@ class WeeklyReview {
   final int spentAtomic;
   final int shareAtomic;
   final int? previousAtomic;
-  final int? averageAtomic;
+  final int? usualAtomic;
   final String month;
   final int monthSpentAtomic;
   final int monthLimitAtomic;

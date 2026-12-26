@@ -131,6 +131,7 @@ void main() {
     await tester.tap(find.text('Target'));
     await tester.tap(find.text('Selesai'));
     await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
     await tester.enterText(
       find.byKey(const ValueKey('budget-pot-Makan')),
       '10900000',
@@ -145,7 +146,15 @@ void main() {
       find.byKey(const ValueKey('budget-pot-Makan')),
       '10800000',
     );
-    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('budget-pot-Lain-lain')))
+          .focusNode!
+          .hasFocus,
+      isTrue,
+    );
     expect(find.text('Semua sudah dibagi'), findsOneWidget);
     await tester.tap(find.text('Simpan anggaran'));
     await tester.pumpAndSettle();

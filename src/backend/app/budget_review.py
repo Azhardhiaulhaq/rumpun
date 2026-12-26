@@ -7,6 +7,7 @@ same. Texts are Indonesian because they are shown and exported as they are.
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
+from statistics import median
 from typing import Any
 
 from sqlalchemy import func, select
@@ -131,11 +132,9 @@ def weekly_review(
     share = share_for_days(cap, first, last)
     expected = share_for_days(cap, first, as_of)
     month_spent = _total(month)
-    average = (
-        round(sum(_total(rows) for rows in baseline_weeks) / len(baseline_weeks))
-        if baseline_weeks
-        else None
-    )
+    # The median, because one rent payment or gold purchase would lift a mean
+    # so far that every ordinary week looked thrifty.
+    usual = round(median(_total(rows) for rows in baseline_weeks)) if baseline_weeks else None
 
     pots = _pot_weeks(budget, week, previous, baseline_weeks, month, first, last, as_of)
     money = Rupiah(household.base_currency)
@@ -173,7 +172,7 @@ def weekly_review(
         "share_atomic": share,
         "expected_atomic": expected,
         "previous_spent_atomic": facts.previous,
-        "average_spent_atomic": average,
+        "usual_spent_atomic": usual,
         "month": month_key(as_of),
         "month_spent_atomic": month_spent,
         "month_limit_atomic": cap,
@@ -298,9 +297,7 @@ def _pot_weeks(
             share=share_for_days(pot.limit_atomic, first, last),
             previous=previous_by_pot.get(pot.id, 0),
             baseline=(
-                round(sum(b.get(pot.id, 0) for b in baseline_by_pot) / len(baseline_by_pot))
-                if baseline_by_pot
-                else 0
+                round(median(b.get(pot.id, 0) for b in baseline_by_pot)) if baseline_by_pot else 0
             ),
             month=month_by_pot.get(pot.id, 0),
             top=top.get(pot.id),
