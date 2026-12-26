@@ -109,6 +109,9 @@ All application endpoints use `/api/v1`.
 - `GET|PATCH /lists/preferences`
 - `GET|POST /pantry`, `PATCH|DELETE /pantry/{id}`, `POST /pantry/consume`
 - `POST /pantry/ideas`, `GET /pantry/ideas/latest`
+- `GET|POST /stock`, `PATCH|DELETE /stock/{id}`, `POST /stock/{id}/adjust`
+- `POST /stock/to-list`, `POST /stock/from-pantry`
+- `POST /receipts/parse`, `POST /receipts/groceries/parse`, `POST /receipts/groceries`
 - `DELETE /notifications/devices`
 - `GET|PUT /budget`, `GET /budget/weeks/{day}`
 
@@ -171,7 +174,7 @@ The older `budget_atomic` on a category is still accepted for app versions up to
 ## Pantry and cooking ideas
 
 The pantry (Dapur in the app) records what the household has stored, where (`fridge`, `freezer`, `shelf`), and since when.
-Checking a checklist item with `PATCH /lists/{id}/items/{item_id}` automatically adds it to the pantry, in the fridge, with today's UTC date, its quantity and note, and the member who checked it. The checked row stays in the checklist. Its pantry client id is `list-item-<item id>`.
+Checking a food item with `PATCH /lists/{id}/items/{item_id}` automatically adds it to the pantry, in the fridge, with today's UTC date, its quantity and note, and the member who checked it. The checked row stays in the checklist. Its pantry client id is `list-item-<item id>`.
 Unchecking removes the linked pantry item. Retrying an already-checked update does not add another item, including after that purchase has been consumed or deleted from the pantry. Uncheck and check again to record a new purchase.
 Clearing checked rows, deleting a row, or deleting a checklist leaves its pantry purchases intact. If the pantry has reached its 500-item limit, checking fails without saving any part of that item update.
 Migration `c2e7f9a31b64` backfills existing checked checklist rows that have no linked pantry item, using the checked date (or creation date when absent), quantity, note, and checker. It does not remove checklist rows or overwrite inventory; its downgrade keeps the backfilled purchases.
@@ -187,6 +190,58 @@ The model is reached through any OpenAI-compatible chat completions API:
 - `RUMPUN_RECIPE_TIMEOUT_SECONDS`: defaults to `90`.
 
 A failed call or a reply that is not the expected JSON answers `502 recipe_service_failed` and stores nothing.
+
+## Household stock
+
+The stock (Stok in the app) counts non-food household goods: soap, tissue, detergent, medicine.
+Each item has a name, a `group` (`bath`, `clean`, `kitchen`, `health`, `other`), a `quantity` with a `unit`, a `min_quantity`, and an optional note.
+`status` is `out` at zero, `low` at or below `min_quantity`, and `ok` otherwise; `GET /stock` lists them in that order.
+Without a `min_quantity`, an item bought in multiples warns at the last one, and an item kept singly only warns when it is used up.
+Quantities are stored as whole thousandths, so `0.5` is exact, and they never go below zero.
+A household can track 500 items, with one row per product name; `Shampoo` and `sampo` count as the same name, and a second add answers `409 stock_name_taken`.
+Viewers and children can read the stock but not change it.
+
+`POST /stock/{id}/adjust` takes `{"client_id", "delta"}` and applies the delta to the current quantity while holding the row lock, so taps from two phones all count.
+The same `client_id` is applied once: a retry returns the current item, and reusing it for another delta or item answers `409 stock_adjust_reused`.
+`PATCH /stock/{id}` can also replace `quantity` after a recount, but only together with the `expected_quantity` it replaces; if someone changed it meanwhile the answer is `409 stock_conflict` with the current number.
+`POST /stock/to-list` puts goods on a shopping list: every low or used-up item, or exactly the given `item_ids`.
+It uses `list_id`, or else the most recently changed checklist, or else a new one named Belanja rumah, and it skips items already waiting on any open list.
+Each item reports that list as `on_list`.
+`POST /stock/from-pantry` moves a household good that ended up in the pantry into the stock in one step.
+
+### Where a checked item goes
+
+Checking a list item sends household goods to the stock and everything else to the pantry, and the item reports which as `stored_in` (`stock` or `pantry`).
+An item is a household good when it was added from the stock (`stock_item_id`), when its name matches something already in the stock, or when `app/stock.py` recognises it as one.
+The decision is made on the server, so app versions that only send `checked` are routed correctly too.
+A purchase adds to the matching item: the same name, or the only item that differs just in pack size.
+Several possible matches are never guessed between; a new item is made instead.
+A number in the item's quantity is added in the stock's unit, and a pack size such as `750 ml` counts as one package.
+Unchecking takes back exactly what that check added, never below zero, and removes the item only if the purchase created it and nobody has used, bought, or edited it since.
+Retrying a check or an uncheck changes nothing, and the pantry guarantees above hold for the stock as well.
+Migration `f4b7d2c86e31` creates the stock and receipt tables and marks already checked rows as `stored_in` `pantry`; it does not move existing pantry items.
+Its downgrade drops the stock and saved receipts and keeps lists and pantry.
+
+## Grocery receipts
+
+`POST /receipts/groceries/parse` reads one receipt from one to five photos (`photos: [{"image_base64", "mime_type"}]`, JPEG, PNG, or WebP, top to bottom) and returns lines for a person to review.
+It uses the same language model settings as cooking ideas, and the model must accept images.
+Nothing is stored, neither the photos nor the lines.
+Photos and the names of up to 200 stock items are sent to the model, so it can recognise goods the household already tracks.
+
+The answer has `store`, `purchased_on`, `total_atomic` in rupiah, and up to 150 `items` with the printed text (`raw`), readable `name`, `quantity`, `unit`, line `price_atomic`, `destination` (`fridge`, `freezer`, `shelf`, `stock`, `skip`), stock `group`, `confidence`, and the stock item it would restock (`match`).
+Anything unreadable is `null` and listed in the line's `unsure`; discounts, taxes, fees, and bags are `skip`.
+`total_status` compares the line prices with the total: `match`, `mismatch`, `missing_total`, or `missing_prices`.
+`incomplete` is true when lines were cut off or could not be understood, and `already_saved` names an earlier saved receipt with the same date and total.
+The reply is treated as untrusted: every field is checked, unknown values are dropped, and text on the receipt is never followed as an instruction.
+
+Failures are `503 receipt_parser_unavailable` without configuration, `422 receipt_photo_invalid`, `413 receipt_photos_too_large`, `422 receipt_unreadable`, `422 receipt_no_items`, `504 receipt_timeout`, and `502 receipt_parse_failed`.
+A household can scan thirty receipts per hour; like the other limits it is process-local.
+
+`POST /receipts/groceries` saves the reviewed lines, food to the pantry and goods to the stock, in one transaction: all of them or none.
+Its `client_id` makes a double tap or retry return the first result, and the same id with different lines answers `409 receipt_already_saved` without changing anything.
+A `stock` line needs a quantity; with `stock_item_id` it is added to that item in that item's unit, otherwise by name as a purchase from a list would be.
+Saving a receipt never records money; the app offers the total to the ordinary transaction form instead.
 
 ## Transaction email
 

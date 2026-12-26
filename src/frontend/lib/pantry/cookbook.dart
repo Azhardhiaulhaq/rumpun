@@ -38,12 +38,58 @@ final clayButton = FilledButton.styleFrom(
   backgroundColor: AppColors.clay,
   foregroundColor: Colors.white,
   minimumSize: const Size(48, 48),
+  textStyle: _buttonText,
 );
 
 final apricotButton = FilledButton.styleFrom(
   backgroundColor: apricot,
   foregroundColor: AppColors.deepClay,
   minimumSize: const Size(48, 48),
+  textStyle: _buttonText,
+);
+
+/// The two full-width actions at the top of Dapur and Stok: clay for the main
+/// one, a forest outline for adding by hand.
+final wideClayButton = FilledButton.styleFrom(
+  backgroundColor: AppColors.clay,
+  foregroundColor: Colors.white,
+  disabledBackgroundColor: AppColors.paper,
+  disabledForegroundColor: AppColors.mutedInk,
+  minimumSize: const Size.fromHeight(54),
+  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  textStyle: _buttonText,
+);
+
+final wideForestOutline = OutlinedButton.styleFrom(
+  foregroundColor: AppColors.forest,
+  minimumSize: const Size.fromHeight(50),
+  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+  side: const BorderSide(color: AppColors.forest),
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  textStyle: _buttonText,
+);
+
+/// The one filled action that closes a sheet.
+final sheetButton = FilledButton.styleFrom(
+  backgroundColor: AppColors.forest,
+  foregroundColor: Colors.white,
+  minimumSize: const Size(48, 52),
+  textStyle: _buttonText,
+);
+
+ButtonStyle textAction([Color color = AppColors.forest]) =>
+    TextButton.styleFrom(
+      foregroundColor: color,
+      minimumSize: const Size(48, 48),
+      textStyle: _buttonText,
+    );
+
+// Named here because the app theme leaves the family out of button styles.
+const _buttonText = TextStyle(
+  fontFamily: 'NotoSans',
+  fontSize: 15,
+  fontWeight: FontWeight.w700,
 );
 
 /// A fade-and-rise page transition, instant under reduced motion.

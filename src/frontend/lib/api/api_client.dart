@@ -69,6 +69,27 @@ class ApiClient {
     Map<String, dynamic>? body,
   }) => _raw(method, '/budget$path', body, accessToken: accessToken);
 
+  Future<Object?> stockRequest(
+    String method,
+    String path,
+    String accessToken, {
+    Map<String, dynamic>? body,
+  }) => _raw(method, '/stock$path', body, accessToken: accessToken);
+
+  /// [timeout] covers uploading several photos and the model reading them.
+  Future<Object?> groceryReceiptRequest(
+    String path,
+    String accessToken, {
+    required Map<String, dynamic> body,
+    Duration? timeout,
+  }) => _raw(
+    'POST',
+    '/receipts/groceries$path',
+    body,
+    accessToken: accessToken,
+    timeout: timeout,
+  );
+
   Future<Map<String, dynamic>> post(
     String path,
     Map<String, dynamic> body, {
@@ -350,7 +371,8 @@ class ApiClient {
       'destination_account_id': ?destinationAccountId,
       'description': ?description,
       'amount_atomic': ?amountAtomic,
-      if (occurredAt != null) 'occurred_at': occurredAt.toUtc().toIso8601String(),
+      if (occurredAt != null)
+        'occurred_at': occurredAt.toUtc().toIso8601String(),
       'transaction_type': ?transactionType,
       'debt_id': ?debtId,
     },
@@ -372,7 +394,12 @@ class ApiClient {
   Future<void> deleteCandidateRule({
     required String accessToken,
     required String ruleId,
-  }) => _send('DELETE', '/candidates/rules/$ruleId', null, accessToken: accessToken);
+  }) => _send(
+    'DELETE',
+    '/candidates/rules/$ruleId',
+    null,
+    accessToken: accessToken,
+  );
 
   Future<void> rejectCandidate({
     required String accessToken,
@@ -416,7 +443,8 @@ class ApiClient {
       'items': items,
     }, accessToken: accessToken);
     return CandidateBulkResult(
-      succeededCount: (json['updated_ids'] as List<dynamic>? ?? const []).length,
+      succeededCount:
+          (json['updated_ids'] as List<dynamic>? ?? const []).length,
       failed: [
         for (final row in json['failed'] as List<dynamic>? ?? const [])
           CandidateBulkFailure.fromJson(row as Map<String, dynamic>),
@@ -447,7 +475,8 @@ class ApiClient {
       accessToken: accessToken,
     );
     return CandidateBulkResult(
-      succeededCount: (json['updated_ids'] as List<dynamic>? ?? const []).length,
+      succeededCount:
+          (json['updated_ids'] as List<dynamic>? ?? const []).length,
       failed: [
         for (final row in json['failed'] as List<dynamic>? ?? const [])
           CandidateBulkFailure.fromJson(row as Map<String, dynamic>),
@@ -476,18 +505,13 @@ class ApiClient {
     String? ownerLabel,
     bool clearOwnerLabel = false,
   }) async => LedgerAccount.fromJson(
-    await _send(
-      'PATCH',
-      '/accounts/$accountId',
-      {
-        'name': ?name,
-        'status': ?status,
-        'is_pinned': ?isPinned,
-        'owner_label': ?ownerLabel,
-        if (clearOwnerLabel) 'clear_owner_label': true,
-      },
-      accessToken: accessToken,
-    ),
+    await _send('PATCH', '/accounts/$accountId', {
+      'name': ?name,
+      'status': ?status,
+      'is_pinned': ?isPinned,
+      'owner_label': ?ownerLabel,
+      if (clearOwnerLabel) 'clear_owner_label': true,
+    }, accessToken: accessToken),
   );
 
   Future<AccountDeleteResult> deleteAccount({
@@ -642,19 +666,15 @@ class ApiClient {
     int? amountAtomic,
     String? accountId,
   }) async => LedgerEntry.fromJson(
-    await _send(
-      'PATCH',
-      '/transactions/$transactionId',
-      {
-        'description': ?description,
-        'category_id': ?categoryId,
-        if (clearCategory) 'clear_category': true,
-        if (occurredAt != null) 'occurred_at': occurredAt.toUtc().toIso8601String(),
-        'amount_atomic': ?amountAtomic,
-        'account_id': ?accountId,
-      },
-      accessToken: accessToken,
-    ),
+    await _send('PATCH', '/transactions/$transactionId', {
+      'description': ?description,
+      'category_id': ?categoryId,
+      if (clearCategory) 'clear_category': true,
+      if (occurredAt != null)
+        'occurred_at': occurredAt.toUtc().toIso8601String(),
+      'amount_atomic': ?amountAtomic,
+      'account_id': ?accountId,
+    }, accessToken: accessToken),
   );
 
   Future<String> exportTransactionsCsv(
@@ -697,17 +717,15 @@ class ApiClient {
     return response.body;
   }
 
-  Future<RecurringBillList> bills(
-    String accessToken, {
-    String? month,
-  }) async => RecurringBillList.fromJson(
-    await _send(
-      'GET',
-      '/bills${month == null ? '' : '?month=$month'}',
-      null,
-      accessToken: accessToken,
-    ),
-  );
+  Future<RecurringBillList> bills(String accessToken, {String? month}) async =>
+      RecurringBillList.fromJson(
+        await _send(
+          'GET',
+          '/bills${month == null ? '' : '?month=$month'}',
+          null,
+          accessToken: accessToken,
+        ),
+      );
 
   Future<RecurringBillItem> createBill({
     required String accessToken,
@@ -721,22 +739,17 @@ class ApiClient {
     int remindDaysBefore = 2,
     String? note,
   }) async => RecurringBillItem.fromJson(
-    await _send(
-      'POST',
-      '/bills',
-      {
-        'name': name,
-        'amount_atomic': amountAtomic,
-        'due_day': dueDay,
-        'currency': ?currency,
-        'category_id': ?categoryId,
-        'account_id': ?accountId,
-        'debt_id': ?debtId,
-        'remind_days_before': remindDaysBefore,
-        'note': ?note,
-      },
-      accessToken: accessToken,
-    ),
+    await _send('POST', '/bills', {
+      'name': name,
+      'amount_atomic': amountAtomic,
+      'due_day': dueDay,
+      'currency': ?currency,
+      'category_id': ?categoryId,
+      'account_id': ?accountId,
+      'debt_id': ?debtId,
+      'remind_days_before': remindDaysBefore,
+      'note': ?note,
+    }, accessToken: accessToken),
   );
 
   Future<RecurringBillItem> updateBill({
@@ -754,24 +767,19 @@ class ApiClient {
     int? remindDaysBefore,
     String? note,
   }) async => RecurringBillItem.fromJson(
-    await _send(
-      'PATCH',
-      '/bills/$billId',
-      {
-        'name': ?name,
-        'amount_atomic': ?amountAtomic,
-        'due_day': ?dueDay,
-        'category_id': ?categoryId,
-        if (clearCategory) 'clear_category': true,
-        'account_id': ?accountId,
-        if (clearAccount) 'clear_account': true,
-        'debt_id': ?debtId,
-        if (clearDebt) 'clear_debt': true,
-        'remind_days_before': ?remindDaysBefore,
-        'note': ?note,
-      },
-      accessToken: accessToken,
-    ),
+    await _send('PATCH', '/bills/$billId', {
+      'name': ?name,
+      'amount_atomic': ?amountAtomic,
+      'due_day': ?dueDay,
+      'category_id': ?categoryId,
+      if (clearCategory) 'clear_category': true,
+      'account_id': ?accountId,
+      if (clearAccount) 'clear_account': true,
+      'debt_id': ?debtId,
+      if (clearDebt) 'clear_debt': true,
+      'remind_days_before': ?remindDaysBefore,
+      'note': ?note,
+    }, accessToken: accessToken),
   );
 
   Future<void> deleteBill({
@@ -787,17 +795,12 @@ class ApiClient {
     String? accountId,
     bool recordTransaction = true,
   }) async => RecurringBillItem.fromJson(
-    await _send(
-      'POST',
-      '/bills/$billId/pay',
-      {
-        'month': ?month,
-        'amount_atomic': ?amountAtomic,
-        'account_id': ?accountId,
-        'record_transaction': recordTransaction,
-      },
-      accessToken: accessToken,
-    ),
+    await _send('POST', '/bills/$billId/pay', {
+      'month': ?month,
+      'amount_atomic': ?amountAtomic,
+      'account_id': ?accountId,
+      'record_transaction': recordTransaction,
+    }, accessToken: accessToken),
   );
 
   Future<RecurringBillItem> unpayBill({
@@ -822,11 +825,7 @@ class ApiClient {
     final decoded = await _raw(
       'POST',
       '/receipts/parse',
-      {
-        'image_base64': imageBase64,
-        'mime_type': mimeType,
-        'hint': ?hint,
-      },
+      {'image_base64': imageBase64, 'mime_type': mimeType, 'hint': ?hint},
       accessToken: accessToken,
       timeout: const Duration(seconds: 50),
     );
@@ -879,7 +878,8 @@ class ApiClient {
         'principal_atomic': principalAtomic,
         'currency': ?currency,
         'minor_unit': ?minorUnit,
-        if (startedAt != null) 'started_at': startedAt.toUtc().toIso8601String(),
+        if (startedAt != null)
+          'started_at': startedAt.toUtc().toIso8601String(),
         if (dueAt != null) 'due_at': dueAt.toUtc().toIso8601String(),
         'note': ?note,
         'account_id': ?accountId,

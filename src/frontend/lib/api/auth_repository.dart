@@ -320,8 +320,7 @@ class AuthRepository extends ChangeNotifier {
       _authed(_client.candidateRules);
 
   Future<void> deleteCandidateRule(String ruleId) => _authed(
-    (token) =>
-        _client.deleteCandidateRule(accessToken: token, ruleId: ruleId),
+    (token) => _client.deleteCandidateRule(accessToken: token, ruleId: ruleId),
   );
 
   Future<void> rejectCandidate(String id, int version) => _authed(
@@ -403,8 +402,7 @@ class AuthRepository extends ChangeNotifier {
   );
 
   Future<AccountDeleteResult> deleteAccount(String accountId) => _authed(
-    (token) =>
-        _client.deleteAccount(accessToken: token, accountId: accountId),
+    (token) => _client.deleteAccount(accessToken: token, accountId: accountId),
   );
 
   Future<LedgerAccount> createAccount({
@@ -707,8 +705,9 @@ class AuthRepository extends ChangeNotifier {
     ),
   );
 
-  Future<void> deleteDebt(String debtId) =>
-      _authed((token) => _client.deleteDebt(accessToken: token, debtId: debtId));
+  Future<void> deleteDebt(String debtId) => _authed(
+    (token) => _client.deleteDebt(accessToken: token, debtId: debtId),
+  );
 
   Future<DebtItem> recordDebtPayment({
     required String debtId,
@@ -917,8 +916,29 @@ class AuthRepository extends ChangeNotifier {
     String method,
     String path, {
     Map<String, dynamic>? body,
+  }) => _authed(
+    (token) => _client.budgetRequest(method, path, token, body: body),
+  );
+
+  Future<Object?> stockRequest(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
   }) =>
-      _authed((token) => _client.budgetRequest(method, path, token, body: body));
+      _authed((token) => _client.stockRequest(method, path, token, body: body));
+
+  Future<Object?> groceryReceiptRequest(
+    String path, {
+    required Map<String, dynamic> body,
+    Duration? timeout,
+  }) => _authed(
+    (token) => _client.groceryReceiptRequest(
+      path,
+      token,
+      body: body,
+      timeout: timeout,
+    ),
+  );
 
   Future<void> invite({required String email, required String role}) => _authed(
     (token) => _client.invite(accessToken: token, email: email, role: role),

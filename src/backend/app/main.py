@@ -32,6 +32,7 @@ from app.routers import (
     onboarding,
     pantry,
     receipts,
+    stock,
     transactions,
 )
 
@@ -159,3 +160,4 @@ app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(location.router, prefix="/api/v1")
 app.include_router(lists.router, prefix="/api/v1")
 app.include_router(pantry.router, prefix="/api/v1")
+app.include_router(stock.router, prefix="/api/v1")

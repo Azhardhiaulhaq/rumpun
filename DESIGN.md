@@ -74,15 +74,17 @@ Purpose: Daftar and Dapur are about food and the household's kitchen, so they re
 - Motion: no staggered entrance animations or bounce; only check state changes and page transitions, disabled under reduced motion.
 - Controls 12px radius, blocks 16px, list rows square to the rules.
 - Daftar builds its selector and retained pages from the same ordered list.
-  Belanja & catatan takes two thirds of the two-section selector to fit its longer label.
-  With three sections, the first label shortens to Belanja and each section gets an equal share.
+  Belanja, Dapur and Stok each get an equal share, and labels stop growing at 1.3x text so no word breaks inside its segment.
   Sage fill, a forest outline and bold text distinguish the selection without relying on colour alone.
-  Reserve the Daftar heading’s trailing action for receipt scanning when a scan handler is available.
-  The existing Pindai action sits beside the Catat title so the camera is reachable before typing an amount.
 - Dapur actions align to both page margins: full-width clay Cari ide masak is primary; full-width forest-outline Tambah bahan sits below as secondary.
   Both use 12px corners, 50–54px minimum height and natural text wrapping.
   No decorative cooking icon; the plus identifies ingredient creation.
   Disabled cooking uses readable muted ink on neutral until ingredients exist.
+- Stok follows Dapur's page: serif names, hairline rules, flat rows.
+  Each row carries a 48px minus and plus beside the count, because using one is the daily action.
+  Goods to buy come first, and rows keep their place until the next refresh so a second tap never lands on another item.
+- Pindai struk belanja is one neutral row, the same in all three views, and sits after the list in Stok.
+  The review puts doubtful lines first and keeps one clay save button pinned; apricot blocks mark only what needs attention.
 
 ## Keuangan revamp direction (minimalist household ledger)
 

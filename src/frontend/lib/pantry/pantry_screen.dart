@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../api/auth_repository.dart';
 import '../main.dart' show AppColors, describeAuthError;
+import '../receipts/receipt_entry.dart';
+import '../stock/stock_repository.dart';
 import '../tunas/tunas.dart';
 import 'cookbook.dart';
 import 'pantry_repository.dart';
@@ -25,9 +27,15 @@ String ageLabel(int days) => switch (days) {
 
 /// Dapur: what is in the fridge, freezer, and on the shelf, and since when.
 class PantryScreen extends StatefulWidget {
-  const PantryScreen({super.key, required this.auth, required this.canEdit});
+  const PantryScreen({
+    super.key,
+    required this.auth,
+    required this.canEdit,
+    this.onReceiptSaved,
+  });
   final AuthRepository auth;
   final bool canEdit;
+  final VoidCallback? onReceiptSaved;
 
   @override
   State<PantryScreen> createState() => PantryScreenState();
@@ -92,6 +100,9 @@ class PantryScreenState extends State<PantryScreen> {
       if (edit.delete) {
         await _repo.delete(item.id);
         _toast('${item.name} sudah habis, dihapus dari dapur.');
+      } else if (edit.moveToStock) {
+        await StockRepository(widget.auth).moveFromPantry(item.id);
+        _toast('${item.name} pindah ke Stok.');
       } else {
         await _repo.update(item.id, {
           'name': edit.name,
@@ -185,42 +196,14 @@ class PantryScreenState extends State<PantryScreen> {
       ]),
       const SizedBox(height: 18),
       FilledButton(
-        style: FilledButton.styleFrom(
-          backgroundColor: AppColors.clay,
-          foregroundColor: Colors.white,
-          disabledBackgroundColor: AppColors.paper,
-          disabledForegroundColor: AppColors.mutedInk,
-          minimumSize: const Size.fromHeight(54),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          textStyle: const TextStyle(
-            fontFamily: 'NotoSans',
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        style: wideClayButton,
         onPressed: items.isEmpty ? null : _ideas,
         child: const Text('Cari ide masak'),
       ),
       if (widget.canEdit) ...[
         const SizedBox(height: 10),
         OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.forest,
-            minimumSize: const Size.fromHeight(50),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            side: const BorderSide(color: AppColors.forest),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            textStyle: const TextStyle(
-              fontFamily: 'NotoSans',
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+          style: wideForestOutline,
           onPressed: _add,
           icon: const Icon(Icons.add, size: 20),
           label: const Text('Tambah bahan'),
@@ -232,6 +215,18 @@ class PantryScreenState extends State<PantryScreen> {
           'Ide masak dibuat dari isi dapur, jadi tambahkan bahan dulu.',
           style: metaStyle,
         ),
+      ],
+      if (widget.canEdit) ...[
+        const SizedBox(height: 14),
+        ScanReceiptEntry(
+          auth: widget.auth,
+          onSaved: () {
+            refresh();
+            widget.onReceiptSaved?.call();
+          },
+        ),
+      ],
+      if (items.isEmpty) ...[
         const SizedBox(height: 20),
         TunasNote(
           mood: TunasMood.idle,
@@ -326,6 +321,7 @@ class PantryEdit {
     this.useBy,
     this.note,
     this.delete = false,
+    this.moveToStock = false,
   });
   final String name;
   final String? quantity;
@@ -334,6 +330,9 @@ class PantryEdit {
   final DateTime? useBy;
   final String? note;
   final bool delete;
+
+  /// It turned out to be a household good, not food.
+  final bool moveToStock;
 }
 
 /// Add or edit one pantry item. With an existing item it also offers
@@ -498,6 +497,19 @@ class _PantryItemSheetState extends State<PantryItemSheet> {
             ),
           ],
         ),
+        if (widget.item != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: textAction(),
+              onPressed: () => Navigator.pop(
+                context,
+                PantryEdit(storedOn: _storedOn, moveToStock: true),
+              ),
+              icon: const Icon(Icons.shelves),
+              label: const Text('Bukan makanan, pindahkan ke Stok'),
+            ),
+          ),
       ],
     ),
   );
