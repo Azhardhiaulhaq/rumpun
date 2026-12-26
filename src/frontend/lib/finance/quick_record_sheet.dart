@@ -755,9 +755,11 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                       Expanded(
                         child: Text(
                           _isPrimaryMode
-                              ? 'Catat transaksi'
+                              ? 'Catat'
                               : transactionTypeLabel(_mode),
-                          style: Theme.of(context).textTheme.headlineMedium,
+                          style: Theme.of(
+                            context,
+                          ).textTheme.headlineMedium?.copyWith(fontSize: 20),
                         ),
                       ),
                       TextButton.icon(
@@ -767,7 +769,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                         style: TextButton.styleFrom(
                           foregroundColor: AppColors.forest,
                           backgroundColor: FinanceColors.sage,
-                          minimumSize: const Size(48, 38),
+                          minimumSize: const Size(48, 48),
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -786,8 +788,9 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                                 size: 17,
                               ),
                         label: Text(
-                          _scanning ? 'Membaca...' : 'Scan',
+                          _scanning ? 'Membaca…' : 'Pindai',
                           style: const TextStyle(
+                            fontFamily: 'NotoSans',
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
                           ),
@@ -842,7 +845,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                       child: Row(
                         children: [
                           const Icon(
-                            Icons.auto_awesome,
+                            Icons.receipt_long_outlined,
                             size: 16,
                             color: AppColors.forest,
                           ),
@@ -974,7 +977,8 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                               ])
                                 ActionChip(
                                   label: Text(label),
-                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.padded,
                                   backgroundColor: AppColors.surface,
                                   side: const BorderSide(
                                     color: AppColors.hairline,
@@ -1152,7 +1156,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                               }
                             },
                             style: TextButton.styleFrom(
-                              minimumSize: const Size(48, 36),
+                              minimumSize: const Size(48, 48),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                               ),
@@ -1226,9 +1230,12 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                         TextButton.icon(
                           onPressed: () => _quickCreateCategory(catType),
                           icon: const Icon(Icons.add, size: 17),
-                          label: const Text('Baru'),
+                          label: const Text(
+                            'Baru',
+                            style: TextStyle(fontFamily: 'NotoSans'),
+                          ),
                           style: TextButton.styleFrom(
-                            minimumSize: const Size(48, 36),
+                            minimumSize: const Size(48, 48),
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                           ),
                         ),
@@ -1339,6 +1346,7 @@ class _QuickRecordSheetState extends State<QuickRecordSheet> {
                         : Text(
                             targetDebt != null ? 'Bayar utang' : _submitLabel,
                             style: const TextStyle(
+                              fontFamily: 'NotoSans',
                               fontWeight: FontWeight.w700,
                               fontSize: 15,
                             ),
@@ -1386,13 +1394,12 @@ class _ModeSegment extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 48),
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
           child: Text(
             label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             style: TextStyle(
               fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
               color: fg,
@@ -1433,7 +1440,7 @@ class _QuickChoiceChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 42),
+          constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             child: Row(
@@ -1447,12 +1454,14 @@ class _QuickChoiceChip extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                 ],
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected ? AppColors.forest : AppColors.ink,
+                Flexible(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? AppColors.forest : AppColors.ink,
+                    ),
                   ),
                 ),
               ],

@@ -33,7 +33,10 @@ void main() {
     final refreshesSoFar = fake.backend.refreshCalls;
     fake.backend.accessTokenExpired = true;
 
-    await tester.drag(find.byType(ListView), const Offset(0, 320));
+    await tester.drag(
+      find.byKey(const PageStorageKey('household-home')),
+      const Offset(0, 320),
+    );
     await tester.pumpAndSettle();
 
     expect(

@@ -32,7 +32,14 @@ class _CandidateGroup {
 }
 
 class ReviewInboxScreen extends StatefulWidget {
-  const ReviewInboxScreen({super.key, required this.auth});
+  const ReviewInboxScreen({
+    super.key,
+    required this.auth,
+    this.active = true,
+    this.onChanged,
+  });
+  final bool active;
+  final VoidCallback? onChanged;
 
   final AuthRepository auth;
 
@@ -54,6 +61,12 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
     _future = _load();
   }
 
+  @override
+  void didUpdateWidget(ReviewInboxScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active && !_bulkBusy) _future = _load();
+  }
+
   Future<_ReviewPayload> _load() async {
     final res = await Future.wait<Object>([
       widget.auth.candidates(),
@@ -68,6 +81,7 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
   }
 
   Future<void> _reload({String? banner}) async {
+    widget.onChanged?.call();
     final next = _load();
     setState(() {
       _future = next;
@@ -430,7 +444,8 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
     return FutureBuilder<_ReviewPayload>(
       future: _future,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return const DataStateView(
             icon: Icons.mark_email_read_outlined,
             title: 'Memeriksa usulan transaksi',
@@ -476,35 +491,19 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
 
         return Column(
           children: [
-            // Compact header bar with selection toggle & quick bulk-ready CTA
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
               child: Row(
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _selectionMode
-                              ? '${_selectedIds.length} dipilih'
-                              : '${items.length} usulan menunggu',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        Text(
-                          _selectionMode
-                              ? 'Ketuk kartu untuk memilih atau melepas.'
-                              : 'Dikelompokkan per akun. Ketuk kartu untuk ubah dan catat.',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.mutedInk,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      _selectionMode
+                          ? '${_selectedIds.length} dipilih'
+                          : '${items.length} usulan',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -521,17 +520,20 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
                       tooltip: 'Aturan otomatis',
                       onPressed: _openRulesSheet,
                       icon: const Icon(
-                        Icons.auto_awesome_outlined,
+                        Icons.rule_outlined,
                         color: AppColors.forest,
                       ),
                     ),
                     OutlinedButton(
                       onPressed: () => setState(() => _selectionMode = true),
                       style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(48, 40),
+                        minimumSize: const Size(48, 48),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                       ),
-                      child: const Text('Pilih'),
+                      child: const Text(
+                        'Pilih',
+                        style: TextStyle(fontFamily: 'NotoSans'),
+                      ),
                     ),
                   ],
                 ],
@@ -671,7 +673,7 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
                         style: FilledButton.styleFrom(
                           backgroundColor: AppColors.forest,
                           foregroundColor: Colors.white,
-                          minimumSize: const Size(48, 46),
+                          minimumSize: const Size(48, 48),
                         ),
                         onPressed: _bulkBusy
                             ? null
@@ -685,7 +687,7 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
                       ),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(48, 46),
+                          minimumSize: const Size(48, 48),
                         ),
                         onPressed: _bulkBusy
                             ? null
@@ -699,7 +701,7 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
                       ),
                       TextButton(
                         style: TextButton.styleFrom(
-                          minimumSize: const Size(48, 46),
+                          minimumSize: const Size(48, 48),
                           foregroundColor: AppColors.deepClay,
                         ),
                         onPressed: _bulkBusy
@@ -709,7 +711,7 @@ class _ReviewInboxScreenState extends State<ReviewInboxScreen> {
                       ),
                       TextButton(
                         style: TextButton.styleFrom(
-                          minimumSize: const Size(48, 46),
+                          minimumSize: const Size(48, 48),
                           foregroundColor: AppColors.mutedInk,
                         ),
                         onPressed: _bulkBusy
@@ -840,26 +842,6 @@ class _GroupSection extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (!selectionMode && readyCount > 0 && group.account != null)
-                    TextButton(
-                      onPressed: busy ? null : onAcceptGroup,
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.forest,
-                        backgroundColor: FinanceColors.sage,
-                        minimumSize: const Size(48, 38),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      child: Text(
-                        'Terima ($readyCount)',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ),
                   const SizedBox(width: 4),
                   Icon(
                     collapsed ? Icons.expand_more : Icons.expand_less,
@@ -869,6 +851,26 @@ class _GroupSection extends StatelessWidget {
               ),
             ),
           ),
+          if (!selectionMode && readyCount > 1 && group.account != null)
+            TextButton(
+              onPressed: busy ? null : onAcceptGroup,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.forest,
+                backgroundColor: FinanceColors.sage,
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(
+                'Terima ($readyCount)',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12.5,
+                ),
+              ),
+            ),
           if (!collapsed) ...[
             const Divider(height: 1, color: AppColors.hairline),
             for (var i = 0; i < group.items.length; i++) ...[
@@ -998,7 +1000,7 @@ class _CandidateCompactRow extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Flexible(
-              flex: 2,
+              flex: 3,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -1018,15 +1020,14 @@ class _CandidateCompactRow extends StatelessWidget {
                   ),
                   if (!selectionMode) ...[
                     const SizedBox(height: 4),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                    Wrap(
                       children: [
                         if (canOneTap)
                           IconButton(
                             tooltip: 'Catat sekarang',
                             constraints: const BoxConstraints(
-                              minWidth: 44,
-                              minHeight: 40,
+                              minWidth: 48,
+                              minHeight: 48,
                             ),
                             padding: EdgeInsets.zero,
                             onPressed: busy ? null : onQuickConfirm,
@@ -1039,8 +1040,8 @@ class _CandidateCompactRow extends StatelessWidget {
                         IconButton(
                           tooltip: 'Tolak usulan',
                           constraints: const BoxConstraints(
-                            minWidth: 44,
-                            minHeight: 40,
+                            minWidth: 48,
+                            minHeight: 48,
                           ),
                           padding: EdgeInsets.zero,
                           onPressed: busy ? null : onQuickReject,

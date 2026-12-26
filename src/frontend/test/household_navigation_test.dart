@@ -48,7 +48,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Tutup rincian'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Lokasi keluarga'), 150);
-    expect(find.text('Buka lokasi'), findsOneWidget);
+    expect(find.byTooltip('Buka lokasi'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets('household home groups finance and labels location honestly', (
@@ -65,7 +65,7 @@ void main() {
     expect(find.text('Keuangan'), findsOneWidget);
     expect(find.text('Perlu ditinjau'), findsNothing);
     await tester.scrollUntilVisible(find.text('Lokasi keluarga'), 200);
-    expect(find.text('Buka lokasi'), findsOneWidget);
+    expect(find.byTooltip('Buka lokasi'), findsOneWidget);
     await tester.tap(find.text('Keuangan'));
     await tester.pumpAndSettle();
     expect(find.text('Ringkasan'), findsOneWidget);
