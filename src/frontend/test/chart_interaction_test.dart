@@ -110,7 +110,10 @@ void main() {
     await pumpHome(tester);
     // The second chart sits below the fold on a 390x844 screen.
     await reveal(tester, find.byType(NetWorthChart));
-    await tester.drag(find.byType(NetWorthChart), const Offset(0, -120));
+    await Scrollable.ensureVisible(
+      tester.element(find.byType(NetWorthChart)),
+      alignment: 0.5,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Sekarang Rp 9.650.000'), findsOneWidget);
 

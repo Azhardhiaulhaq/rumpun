@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import 'api/auth_repository.dart';
 import 'api/models.dart';
 import 'finance/finance_tokens.dart';
+import 'finance/cashflow_summary.dart';
 import 'finance/quick_record_sheet.dart';
 import 'finance/transaction_detail_sheet.dart';
 import 'main.dart';
@@ -20,6 +21,8 @@ class LedgerScreen extends StatefulWidget {
     super.key,
     required this.auth,
     this.view = LedgerView.all,
+    this.active = true,
+    this.revision = 0,
     this.initialAccountId,
     this.initialCategoryId,
     this.initialMonth,
@@ -28,6 +31,8 @@ class LedgerScreen extends StatefulWidget {
 
   final AuthRepository auth;
   final LedgerView view;
+  final bool active;
+  final int revision;
   final String? initialAccountId;
   final String? initialCategoryId;
   final String? initialMonth;
@@ -104,7 +109,13 @@ class _LedgerScreenState extends State<LedgerScreen> {
       _filterMonth = widget.initialMonth;
       changed = true;
     }
-    if (changed) _refresh();
+    // A first-page refresh would discard older pages and move the reader.
+    if (changed ||
+        widget.active &&
+            ((!oldWidget.active && !_hasLoadedPage) ||
+                widget.revision != oldWidget.revision)) {
+      _refresh();
+    }
   }
 
   @override
@@ -418,7 +429,8 @@ class _LedgerScreenState extends State<LedgerScreen> {
       body: FutureBuilder<_LedgerData>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
             return const DataStateView(
               icon: Icons.account_balance_wallet_outlined,
               title: 'Membuka catatan',
@@ -456,7 +468,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
             color: AppColors.forest,
             onRefresh: _refresh,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
               children: [
                 if (widget.view != LedgerView.history)
                   ..._buildAccountsSection(
@@ -525,36 +537,20 @@ class _LedgerScreenState extends State<LedgerScreen> {
     }
 
     return [
-      Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Akun dan aset',
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Ketuk akun untuk melihat 5 transaksi terakhir, sematkan favorit, atau kelola akun.',
-                  style: TextStyle(
-                    color: AppColors.mutedInk,
-                    fontSize: 13,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      if (widget.view == LedgerView.all)
+        Text(
+          'Akun dan aset',
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
       if (_canWrite) ...[
-        const SizedBox(height: 14),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: FinanceColors.apricot,
-            foregroundColor: AppColors.deepClay,
+        if (widget.view == LedgerView.all) const SizedBox(height: 14),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.forest,
+            textStyle: const TextStyle(
+              fontFamily: "NotoSans",
+              fontWeight: FontWeight.w700,
+            ),
             minimumSize: const Size.fromHeight(48),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
@@ -795,6 +791,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
                   _refresh();
                 },
                 child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 10,
@@ -814,7 +811,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Semua bulan · ketuk untuk pilih bulan',
+                          'Semua bulan',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -852,32 +849,12 @@ class _LedgerScreenState extends State<LedgerScreen> {
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.hairline),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: _SummaryMiniStat(
-                  label: 'Masuk',
-                  value: sumIncome.format(),
-                  color: AppColors.forest,
-                ),
-              ),
-              Expanded(
-                child: _SummaryMiniStat(
-                  label: 'Keluar',
-                  value: sumExpense.format(),
-                  color: AppColors.deepClay,
-                ),
-              ),
-              Expanded(
-                child: _SummaryMiniStat(
-                  label: 'Selisih',
-                  value: sumNet.format(signed: true),
-                  color: sumNet.atomic >= 0
-                      ? AppColors.forest
-                      : AppColors.deepClay,
-                ),
-              ),
-            ],
+          child: CashflowSummary(
+            income: sumIncome.format(),
+            expense: sumExpense.format(),
+            net: sumNet.format(signed: true),
+            negative: sumNet.atomic < 0,
+            netLabel: 'Selisih',
           ),
         ),
         const SizedBox(height: 10),
@@ -886,7 +863,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
         controller: _search,
         onChanged: _onSearchChanged,
         decoration: InputDecoration(
-          hintText: 'Cari transaksi (mis. Bayar Rumah, Makan)...',
+          hintText: 'Cari transaksi',
           prefixIcon: const Icon(Icons.search, size: 20),
           suffixIcon: _search.text.isEmpty
               ? null
@@ -1076,47 +1053,6 @@ class _LedgerScreenState extends State<LedgerScreen> {
           ),
         ),
     ];
-  }
-}
-
-class _SummaryMiniStat extends StatelessWidget {
-  const _SummaryMiniStat({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: AppColors.mutedInk,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: color,
-            fontFeatures: tabularNumbers,
-          ),
-        ),
-      ],
-    );
   }
 }
 
@@ -1498,7 +1434,7 @@ class _FilterPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 42),
+          constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(

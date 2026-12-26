@@ -11,11 +11,15 @@ class BillsScreen extends StatefulWidget {
     required this.repository,
     this.onChanged,
     this.embedded = false,
+    this.active = true,
+    this.initialMonth,
   });
 
   final AuthRepository repository;
   final VoidCallback? onChanged;
   final bool embedded;
+  final bool active;
+  final String? initialMonth;
 
   @override
   State<BillsScreen> createState() => _BillsScreenState();
@@ -35,8 +39,20 @@ class _BillsScreenState extends State<BillsScreen> {
   @override
   void initState() {
     super.initState();
-    _month = currentMonthParam();
+    _month = widget.initialMonth ?? currentMonthParam();
     _future = _load();
+  }
+
+  @override
+  void didUpdateWidget(BillsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialMonth != oldWidget.initialMonth ||
+        widget.active && !oldWidget.active) {
+      if (widget.initialMonth != oldWidget.initialMonth) {
+        _month = widget.initialMonth ?? currentMonthParam();
+      }
+      _future = _load();
+    }
   }
 
   Future<_BillsBundle> _load() async {
@@ -183,7 +199,7 @@ class _BillsScreenState extends State<BillsScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    snapshot.error.toString(),
+                    describeAuthError(snapshot.error!),
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: AppColors.mutedInk),
                   ),
@@ -272,7 +288,10 @@ class _BillsScreenState extends State<BillsScreen> {
                               Text(
                                 bills.remaining.format(),
                                 style: TextStyle(
-                                  fontSize: 20,
+                                  fontSize:
+                                      MediaQuery.sizeOf(context).width < 370
+                                      ? 16
+                                      : 20,
                                   fontWeight: FontWeight.w700,
                                   color: bills.remainingAtomic > 0
                                       ? AppColors.deepClay
@@ -304,8 +323,11 @@ class _BillsScreenState extends State<BillsScreen> {
                               const SizedBox(height: 4),
                               Text(
                                 bills.totalPaid.format(),
-                                style: const TextStyle(
-                                  fontSize: 20,
+                                style: TextStyle(
+                                  fontSize:
+                                      MediaQuery.sizeOf(context).width < 370
+                                      ? 16
+                                      : 20,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.forest,
                                   fontFeatures: tabularNumbers,
@@ -316,25 +338,6 @@ class _BillsScreenState extends State<BillsScreen> {
                         ),
                       ],
                     ),
-                    if (_canWrite) ...[
-                      const SizedBox(height: 14),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: FinanceColors.apricot,
-                          foregroundColor: AppColors.deepClay,
-                          minimumSize: const Size.fromHeight(48),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        onPressed: () => _openEditor(bundle),
-                        icon: const Icon(Icons.add, size: 20),
-                        label: const Text(
-                          'Tambah tagihan rutin',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -423,6 +426,28 @@ class _BillsScreenState extends State<BillsScreen> {
                   const SizedBox(height: 10),
                 ],
               ],
+              if (_canWrite) ...[
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: FinanceColors.apricot,
+                    foregroundColor: AppColors.deepClay,
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: () => _openEditor(bundle),
+                  icon: const Icon(Icons.add, size: 20),
+                  label: const Text(
+                    'Tambah tagihan rutin',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontFamily: 'NotoSans',
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         );
@@ -480,33 +505,39 @@ class _BillRowCard extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: bill.isPaid
-                      ? FinanceColors.sage
-                      : bill.isOverdue
-                      ? FinanceColors.warmClaySurface
-                      : AppColors.paper,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                alignment: Alignment.center,
-                child: bill.isPaid
-                    ? const Icon(Icons.check, color: AppColors.forest, size: 22)
-                    : Text(
-                        '${bill.dueDay}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                          color: bill.isOverdue
-                              ? AppColors.deepClay
-                              : AppColors.ink,
-                          fontFeatures: tabularNumbers,
+              if (MediaQuery.sizeOf(context).width >= 370) ...[
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: bill.isPaid
+                        ? FinanceColors.sage
+                        : bill.isOverdue
+                        ? FinanceColors.warmClaySurface
+                        : AppColors.paper,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  alignment: Alignment.center,
+                  child: bill.isPaid
+                      ? const Icon(
+                          Icons.check,
+                          color: AppColors.forest,
+                          size: 22,
+                        )
+                      : Text(
+                          '${bill.dueDay}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            color: bill.isOverdue
+                                ? AppColors.deepClay
+                                : AppColors.ink,
+                            fontFeatures: tabularNumbers,
+                          ),
                         ),
-                      ),
-              ),
-              const SizedBox(width: 12),
+                ),
+                const SizedBox(width: 12),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -552,14 +583,23 @@ class _BillRowCard extends StatelessWidget {
               else if (!bill.isPaid && onPay != null)
                 FilledButton(
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(76, 40),
+                    minimumSize: const Size(76, 48),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                   ),
                   onPressed: onPay,
-                  child: const Text('Bayar'),
+                  child: const Text(
+                    'Bayar',
+                    style: TextStyle(fontFamily: 'NotoSans'),
+                  ),
                 )
               else if (bill.isPaid && onUnpay != null)
-                TextButton(onPressed: onUnpay, child: const Text('Batal')),
+                TextButton(
+                  onPressed: onUnpay,
+                  child: const Text(
+                    'Batal',
+                    style: TextStyle(fontFamily: 'NotoSans'),
+                  ),
+                ),
             ],
           ),
         ),

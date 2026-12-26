@@ -12,10 +12,14 @@ class DebtsScreen extends StatefulWidget {
     super.key,
     required this.auth,
     this.initialSubTab = 'debts',
+    this.standalone = true,
+    this.active = true,
   });
 
   final AuthRepository auth;
   final String initialSubTab;
+  final bool standalone;
+  final bool active;
 
   @override
   State<DebtsScreen> createState() => _DebtsScreenState();
@@ -72,6 +76,7 @@ class _DebtsScreenState extends State<DebtsScreen> {
   @override
   void didUpdateWidget(covariant DebtsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) _future = widget.auth.debts();
     if (oldWidget.initialSubTab != widget.initialSubTab) {
       _subTab = widget.initialSubTab;
     }
@@ -135,7 +140,7 @@ class _DebtsScreenState extends State<DebtsScreen> {
     if (_subTab == 'bills') {
       return Column(
         children: [
-          _buildSubTabSwitcher(),
+          if (widget.standalone) _buildSubTabSwitcher(),
           Expanded(
             child: BillsScreen(
               repository: widget.auth,
@@ -149,12 +154,13 @@ class _DebtsScreenState extends State<DebtsScreen> {
     final baseCurrency = widget.auth.session?.household?.baseCurrency ?? 'IDR';
     return Column(
       children: [
-        _buildSubTabSwitcher(),
+        if (widget.standalone) _buildSubTabSwitcher(),
         Expanded(
           child: FutureBuilder<DebtList>(
             future: _future,
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData) {
                 return const DataStateView(
                   icon: Icons.handshake_outlined,
                   title: 'Memuat catatan utang',
@@ -294,7 +300,10 @@ class _DebtsScreenState extends State<DebtsScreen> {
                               icon: const Icon(Icons.add, size: 20),
                               label: const Text(
                                 'Tambah utang atau piutang',
-                                style: TextStyle(fontWeight: FontWeight.w700),
+                                style: TextStyle(
+                                  fontFamily: 'NotoSans',
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ],
@@ -302,9 +311,10 @@ class _DebtsScreenState extends State<DebtsScreen> {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
+                    if (data.items.isNotEmpty)
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
                         children: [
                           for (final (value, label) in const [
                             ('all', 'Semua'),
@@ -312,33 +322,29 @@ class _DebtsScreenState extends State<DebtsScreen> {
                             ('receivable', 'Piutang'),
                             ('settled', 'Lunas'),
                           ])
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ChoiceChip(
-                                label: Text(label),
-                                selected: _filter == value,
-                                selectedColor: FinanceColors.sage,
-                                backgroundColor: AppColors.surface,
-                                side: BorderSide(
-                                  color: _filter == value
-                                      ? AppColors.forest
-                                      : AppColors.hairline,
-                                ),
-                                labelStyle: TextStyle(
-                                  color: _filter == value
-                                      ? AppColors.forest
-                                      : AppColors.ink,
-                                  fontWeight: _filter == value
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                ),
-                                onSelected: (_) =>
-                                    setState(() => _filter = value),
+                            ChoiceChip(
+                              label: Text(label),
+                              selected: _filter == value,
+                              selectedColor: FinanceColors.sage,
+                              backgroundColor: AppColors.surface,
+                              side: BorderSide(
+                                color: _filter == value
+                                    ? AppColors.forest
+                                    : AppColors.hairline,
                               ),
+                              labelStyle: TextStyle(
+                                color: _filter == value
+                                    ? AppColors.forest
+                                    : AppColors.ink,
+                                fontWeight: _filter == value
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                              onSelected: (_) =>
+                                  setState(() => _filter = value),
                             ),
                         ],
                       ),
-                    ),
                     const SizedBox(height: 14),
                     if (data.items.isEmpty)
                       Container(

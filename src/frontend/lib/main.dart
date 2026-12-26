@@ -10,6 +10,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'api/auth_repository.dart';
 import 'api/models.dart';
 import 'finance/bills_screen.dart';
+import 'finance/cashflow_summary.dart';
 import 'finance/debts_screen.dart';
 import 'finance/finance_tokens.dart';
 import 'finance/quick_record_sheet.dart';
@@ -1408,11 +1409,21 @@ class _AppShellState extends State<AppShell> {
   late int _index = widget.initialIndex;
   // Kept alive after the first visit so scroll position survives tab changes.
   late bool _listsOpened = widget.initialIndex == 3;
+  late bool _financeOpened = widget.initialIndex == 1;
+  late int _initialFinanceTab = widget.initialIndex == 1 ? 2 : 0;
+  final _listsKey = GlobalKey<ListsScreenState>();
   final _financeKey = GlobalKey<FinanceScreenState>();
 
   void _openFinance(int destination) {
-    setState(() => _index = 1);
-    _financeKey.currentState?.select(destination);
+    setState(() {
+      _index = 1;
+      _financeOpened = true;
+      _initialFinanceTab = destination;
+    });
+    _financeKey.currentState?.select(
+      destination,
+      month: destination == 5 ? currentMonthParam() : null,
+    );
   }
 
   @override
@@ -1433,26 +1444,40 @@ class _AppShellState extends State<AppShell> {
           index: _index,
           children: [
             HouseholdHome(
+              active: _index == 0,
               auth: widget.auth,
               onFinance: _openFinance,
               onProfile: () => _showProfileSheet(context, widget.auth),
               onRecord: () => _showRecordChoice(context, widget.auth),
-              onLists: () => setState(() {
-                _index = 3;
-                _listsOpened = true;
-              }),
+              onLists: (id) {
+                setState(() {
+                  _index = 3;
+                  _listsOpened = true;
+                });
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  _listsKey.currentState?.showShopping(id);
+                });
+              },
             ),
-            FinanceScreen(
-              key: _financeKey,
-              auth: widget.auth,
-              initialDestination: widget.initialIndex == 1 ? 2 : 0,
-            ),
+            if (_financeOpened)
+              FinanceScreen(
+                key: _financeKey,
+                active: _index == 1,
+                auth: widget.auth,
+                initialDestination: _initialFinanceTab,
+              )
+            else
+              const SizedBox.shrink(),
             if (_index == 2)
               LocationScreen(auth: widget.auth)
             else
               const SizedBox.shrink(),
             if (_index == 3 || _listsOpened)
-              ListsScreen(auth: widget.auth, openListId: widget.openListId)
+              ListsScreen(
+                key: _listsKey,
+                auth: widget.auth,
+                openListId: widget.openListId,
+              )
             else
               const SizedBox.shrink(),
           ],
@@ -1460,7 +1485,9 @@ class _AppShellState extends State<AppShell> {
         bottomNavigationBar: RumpunNavBar(
           index: _index,
           onSelect: (value) => setState(() {
+            FocusManager.instance.primaryFocus?.unfocus();
             _index = value;
+            if (value == 1) _financeOpened = true;
             if (value == 3) _listsOpened = true;
           }),
         ),
@@ -1610,6 +1637,8 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.auth,
     this.financeOverview = false,
+    this.active = true,
+    this.revision = 0,
     this.onOpenDebts,
     this.onOpenBills,
     this.onOpenCategoryHistory,
@@ -1617,8 +1646,10 @@ class HomeScreen extends StatefulWidget {
 
   final AuthRepository auth;
   final bool financeOverview;
+  final bool active;
+  final int revision;
   final VoidCallback? onOpenDebts;
-  final VoidCallback? onOpenBills;
+  final ValueChanged<String>? onOpenBills;
   final void Function(String categoryId, String month)? onOpenCategoryHistory;
 
   @override
@@ -1654,34 +1685,26 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<MonthlyCashflow> _loadCashflow() {
-    final request = widget.auth.monthlyCashflow(month: _selectedMonth).catchError(
-      (_) => MonthlyCashflow(
-        month: _selectedMonth,
-        currency: _household?.baseCurrency ?? 'IDR',
-        minorUnit: defaultMinorUnit(_household?.baseCurrency ?? 'IDR'),
-        incomeAtomic: 0,
-        expenseAtomic: 0,
-        netAtomic: 0,
-        debtPaidAtomic: 0,
-      ),
-    );
+    final request = widget.auth.monthlyCashflow(month: _selectedMonth);
     unawaited(request.then<void>((_) {}, onError: (Object _) {}));
     return request;
   }
 
   Future<RecurringBillList> _loadBills() {
-    final request = widget.auth.bills(month: _selectedMonth).catchError(
-      (_) => RecurringBillList(
-        month: _selectedMonth,
-        currency: _household?.baseCurrency ?? 'IDR',
-        minorUnit: defaultMinorUnit(_household?.baseCurrency ?? 'IDR'),
-        totalDueAtomic: 0,
-        totalPaidAtomic: 0,
-        remainingAtomic: 0,
-        unpaidCount: 0,
-        items: const [],
-      ),
-    );
+    final request = widget.auth
+        .bills(month: _selectedMonth)
+        .catchError(
+          (_) => RecurringBillList(
+            month: _selectedMonth,
+            currency: _household?.baseCurrency ?? 'IDR',
+            minorUnit: defaultMinorUnit(_household?.baseCurrency ?? 'IDR'),
+            totalDueAtomic: 0,
+            totalPaidAtomic: 0,
+            remainingAtomic: 0,
+            unpaidCount: 0,
+            items: const [],
+          ),
+        );
     unawaited(request.then<void>((_) {}, onError: (Object _) {}));
     return request;
   }
@@ -1713,6 +1736,15 @@ class _HomeScreenState extends State<HomeScreen> {
     _cashflow = _loadCashflow();
     _bills = _loadBills();
     _debts = _loadDebts();
+  }
+
+  @override
+  void didUpdateWidget(HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active &&
+        (!oldWidget.active || widget.revision != oldWidget.revision)) {
+      _reload();
+    }
   }
 
   void _stepMonth(int delta) {
@@ -1841,7 +1873,8 @@ class _HomeScreenState extends State<HomeScreen> {
             child: FutureBuilder<Dashboard>(
               future: _future,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
                   return const DataStateView(
                     icon: Icons.sync,
                     title: 'Mengambil catatan rumah',
@@ -1874,12 +1907,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: ListView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          20,
-          6,
-          20,
-          widget.financeOverview ? 96 : 30,
-        ),
+        padding: EdgeInsets.fromLTRB(20, 6, 20, 30),
         children: [
           if (widget.financeOverview)
             FutureBuilder<DebtList>(
@@ -1901,92 +1929,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   setState(() => _balanceVisible = !_balanceVisible),
             ),
           if (widget.financeOverview) ...[
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFE9DB),
-                    foregroundColor: AppColors.deepClay,
-                    minimumSize: const Size(48, 46),
-                  ),
-                  onPressed: () async {
-                    if (await _showRecordChoice(context, widget.auth) &&
-                        mounted) {
-                      await _reload();
-                    }
-                  },
-                  icon: const Icon(Icons.add, size: 19),
-                  label: const Text('Catat uang'),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 46),
-                  ),
-                  onPressed: () async {
-                    if (await _showTransfer(context, widget.auth) && mounted) {
-                      await _reload();
-                    }
-                  },
-                  icon: const Icon(Icons.swap_horiz, size: 19),
-                  label: const Text('Pindah dana'),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 46),
-                  ),
-                  onPressed: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => CategoryScreen(auth: widget.auth),
-                      ),
-                    );
-                    if (mounted) await _reload();
-                  },
-                  icon: const Icon(Icons.category_outlined, size: 19),
-                  label: const Text('Kategori'),
-                ),
-              ],
-            ),
-            if (_debts != null)
-              FutureBuilder<DebtList>(
-                future: _debts,
-                builder: (context, snapshot) {
-                  final debtData = snapshot.data;
-                  if (debtData == null || debtData.activeItems.isEmpty) {
-                    return const SizedBox.shrink();
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: ActiveDebtsSummaryCard(
-                      debts: debtData,
-                      baseCurrency: data.household.baseCurrency,
-                      visible: _balanceVisible,
-                      onOpen: widget.onOpenDebts ?? () {},
-                    ),
-                  );
-                },
-              ),
-            if (_bills != null)
-              FutureBuilder<RecurringBillList>(
-                future: _bills,
-                builder: (context, snapshot) {
-                  final billData = snapshot.data;
-                  if (billData == null || billData.unpaidCount == 0) {
-                    return const SizedBox.shrink();
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: UpcomingBillsCard(
-                      bills: billData,
-                      hideBalances: !_balanceVisible,
-                      onOpenBills: widget.onOpenBills ?? () {},
-                    ),
-                  );
-                },
-              ),
             const SizedBox(height: 16),
             Wrap(
               alignment: WrapAlignment.spaceBetween,
@@ -2044,8 +1986,15 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             if (_cashflow != null)
               FutureBuilder<MonthlyCashflow>(
+                key: ValueKey('cashflow-$_selectedMonth'),
                 future: _cashflow,
                 builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return TextButton(
+                      onPressed: _reload,
+                      child: const Text('Ringkasan belum termuat. Coba lagi'),
+                    );
+                  }
                   final cf = snapshot.data;
                   if (cf == null) return const SizedBox.shrink();
                   final pct = cf.savingsRateBps == null
@@ -2063,38 +2012,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _CashflowColumn(
-                                  label: 'Masuk',
-                                  value: _balanceVisible
-                                      ? cf.income.format()
-                                      : '••••••',
-                                  color: AppColors.forest,
-                                ),
-                              ),
-                              Expanded(
-                                child: _CashflowColumn(
-                                  label: 'Keluar',
-                                  value: _balanceVisible
-                                      ? cf.expense.format()
-                                      : '••••••',
-                                  color: AppColors.deepClay,
-                                ),
-                              ),
-                              Expanded(
-                                child: _CashflowColumn(
-                                  label: 'Sisa bulan',
-                                  value: _balanceVisible
-                                      ? cf.net.format(signed: true)
-                                      : '••••••',
-                                  color: cf.netAtomic >= 0
-                                      ? AppColors.forest
-                                      : AppColors.deepClay,
-                                ),
-                              ),
-                            ],
+                          CashflowSummary(
+                            income: _balanceVisible
+                                ? cf.income.format()
+                                : '••••••',
+                            expense: _balanceVisible
+                                ? cf.expense.format()
+                                : '••••••',
+                            net: _balanceVisible
+                                ? cf.net.format(signed: true)
+                                : '••••••',
+                            negative: cf.netAtomic < 0,
                           ),
                           if (pct != null || cf.debtPaidAtomic > 0) ...[
                             const SizedBox(height: 10),
@@ -2148,6 +2076,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
           if (widget.financeOverview && _spending != null)
             FutureBuilder<MonthlySpending>(
+              key: ValueKey('budget-$_selectedMonth'),
               future: _spending,
               builder: (context, snapshot) {
                 final spending = snapshot.data;
@@ -2168,6 +2097,89 @@ class _HomeScreenState extends State<HomeScreen> {
                 );
               },
             ),
+          if (widget.financeOverview) ...[
+            if (_debts != null)
+              FutureBuilder<DebtList>(
+                future: _debts,
+                builder: (context, snapshot) {
+                  final debtData = snapshot.data;
+                  if (debtData == null || debtData.activeItems.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: ActiveDebtsSummaryCard(
+                      debts: debtData,
+                      baseCurrency: data.household.baseCurrency,
+                      visible: _balanceVisible,
+                      onOpen: widget.onOpenDebts ?? () {},
+                    ),
+                  );
+                },
+              ),
+            if (_bills != null)
+              FutureBuilder<RecurringBillList>(
+                key: ValueKey('bills-$_selectedMonth'),
+                future: _bills,
+                builder: (context, snapshot) {
+                  final billData = snapshot.data;
+                  if (billData == null || billData.unpaidCount == 0) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: UpcomingBillsCard(
+                      bills: billData,
+                      hideBalances: !_balanceVisible,
+                      onOpenBills: () =>
+                          widget.onOpenBills?.call(billData.month),
+                    ),
+                  );
+                },
+              ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    textStyle: const TextStyle(
+                      fontFamily: "NotoSans",
+                      fontWeight: FontWeight.w700,
+                    ),
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: () async {
+                    if (await _showTransfer(context, widget.auth) && mounted) {
+                      await _reload();
+                    }
+                  },
+                  icon: const Icon(Icons.swap_horiz, size: 19),
+                  label: const Text('Pindah dana'),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    textStyle: const TextStyle(
+                      fontFamily: "NotoSans",
+                      fontWeight: FontWeight.w700,
+                    ),
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => CategoryScreen(auth: widget.auth),
+                      ),
+                    );
+                    if (mounted) await _reload();
+                  },
+                  icon: const Icon(Icons.category_outlined, size: 19),
+                  label: const Text('Kategori'),
+                ),
+              ],
+            ),
+          ],
           if (!widget.financeOverview) ...[
             const SizedBox(height: 18),
             Row(
@@ -2280,49 +2292,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _CashflowColumn extends StatelessWidget {
-  const _CashflowColumn({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: AppColors.mutedInk,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: color,
-            fontFeatures: tabularNumbers,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// The headline figure. Forest on white so the one number that matters is the
-/// darkest thing on the screen; everything else defers to it.
 /// The headline figure, one card per currency the household holds.
 ///
 /// Currencies are separate cards rather than one sum, because adding rupiah to
@@ -3713,12 +3682,20 @@ class NetWorthPainter extends CustomPainter {
 }
 
 class ReviewScreen extends StatelessWidget {
-  const ReviewScreen({super.key, required this.auth});
+  const ReviewScreen({
+    super.key,
+    required this.auth,
+    this.active = true,
+    this.onChanged,
+  });
+  final bool active;
+  final VoidCallback? onChanged;
 
   final AuthRepository auth;
 
   @override
-  Widget build(BuildContext context) => ReviewInboxScreen(auth: auth);
+  Widget build(BuildContext context) =>
+      ReviewInboxScreen(auth: auth, active: active, onChanged: onChanged);
 }
 
 /// One proposed transaction. Confirm and reject are on the card because the
@@ -4914,10 +4891,8 @@ Future<bool> _showAddTransaction(
   return saved ?? false;
 }
 
-Future<bool> _showRecordChoice(
-  BuildContext context,
-  AuthRepository auth,
-) => showQuickRecordSheet(context, auth);
+Future<bool> _showRecordChoice(BuildContext context, AuthRepository auth) =>
+    showQuickRecordSheet(context, auth);
 
 Future<bool> _showTransfer(BuildContext context, AuthRepository auth) =>
     showQuickRecordSheet(context, auth, initialMode: 'transfer');

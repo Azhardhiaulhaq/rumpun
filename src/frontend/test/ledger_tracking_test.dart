@@ -120,7 +120,10 @@ void main() {
         ledgerAccount(name: 'Kartu', id: card, kind: 'credit_card'),
       ],
       accounts: [
-        {...account(name: 'BCA', balance: 500000, kind: 'bank'), 'account_id': bank},
+        {
+          ...account(name: 'BCA', balance: 500000, kind: 'bank'),
+          'account_id': bank,
+        },
         {
           ...account(name: 'Kartu', balance: -200000, kind: 'credit_card'),
           'account_id': card,
@@ -178,7 +181,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Keuangan'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Catat uang'));
+    await tester.tap(find.text('Catat'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Jenis catatan lain'));
     await tester.pumpAndSettle();
@@ -223,7 +226,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Keuangan'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pindah dana'));
+    await tester.tap(find.text('Catat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pindah'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Jumlah diterima'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField).at(0), '12,50');

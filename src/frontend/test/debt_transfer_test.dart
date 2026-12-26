@@ -126,7 +126,7 @@ void main() {
     _phone(tester);
     final fake = _fake();
     await _openAccount(tester, fake);
-    await tester.tap(find.widgetWithText(FilledButton, 'Catat'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Catat').hitTestable());
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Pindah'));
