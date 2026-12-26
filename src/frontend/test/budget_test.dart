@@ -10,6 +10,8 @@ import 'package:rumpun_frontend/budget/budget_repository.dart';
 import 'package:rumpun_frontend/budget/budget_screen.dart';
 import 'package:rumpun_frontend/budget/weekly_export.dart';
 import 'package:rumpun_frontend/budget/weekly_review_screen.dart';
+import 'package:rumpun_frontend/main.dart';
+import 'package:rumpun_frontend/push_notifications.dart';
 
 import 'fake_backend.dart';
 
@@ -51,7 +53,7 @@ Future<void> _open(
   await tester.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(fontFamily: 'NotoSans'),
+      theme: rumpunTheme(),
       home: screen,
     ),
   );
@@ -286,6 +288,50 @@ void main() {
     expect(csv, contains('"\'=HYPERLINK(""http://x"", ""klik"")"'));
     expect(csv, contains('Belanja + Pakaian,1020000,'));
     expect(csv, contains('"Listrik, air, internet",0,'));
+  });
+
+  test('each notification opens the screen it is about', () {
+    expect(notificationTarget({'kind': 'budget_alert'}).name, '/budget');
+    expect(
+      notificationTarget({'kind': 'weekly_budget', 'week_start': '2026-12-14'}),
+      (name: '/budget-week', arguments: DateTime(2026, 12, 14)),
+    );
+    expect(notificationTarget({'kind': 'bill_due'}).name, '/bills');
+    expect(notificationTarget({'kind': 'candidate_review'}).name, '/review');
+    expect(notificationTarget({'kind': 'location_arrival'}).name, '/location');
+    expect(notificationTarget({'kind': 'list_items', 'list_id': 'x'}), (
+      name: '/lists',
+      arguments: 'x',
+    ));
+  });
+
+  testWidgets('home and overview lead to the budget and hide its amounts', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(411, 891);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fake = _household();
+    await tester.pumpWidget(RumpunApp(auth: fake.repository));
+    await tester.pumpAndSettle();
+    expect(find.text('Rp 6.585.000'), findsOneWidget);
+    await tester.tap(find.byTooltip('Sembunyikan jumlah'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rp 6.585.000'), findsNothing);
+    await tester.tap(find.text('Sisa anggaran bulan ini'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BudgetScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Keuangan'));
+    await tester.pumpAndSettle();
+    final review = find.text('Evaluasi mingguan');
+    await tester.ensureVisible(review);
+    await tester.pumpAndSettle();
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    expect(find.byType(WeeklyReviewScreen), findsOneWidget);
   });
 
   testWidgets('a failed review can be retried', (tester) async {

@@ -966,7 +966,7 @@ class _CandidateCompactRow extends StatelessWidget {
               const SizedBox(width: 4),
             ],
             Expanded(
-              flex: 3,
+              flex: 4,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -999,7 +999,7 @@ class _CandidateCompactRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Flexible(
+            Expanded(
               flex: 3,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,

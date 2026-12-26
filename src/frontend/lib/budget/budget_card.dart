@@ -108,11 +108,13 @@ class BudgetSummaryCard extends StatelessWidget {
     required this.budget,
     required this.onOpen,
     required this.onReview,
+    this.hideAmounts = false,
   });
 
   final BudgetOverview budget;
   final VoidCallback onOpen;
   final VoidCallback onReview;
+  final bool hideAmounts;
 
   @override
   Widget build(BuildContext context) {
@@ -168,7 +170,7 @@ class BudgetSummaryCard extends StatelessWidget {
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      budget.money(plan.remainingAtomic.abs()).format(),
+                      _show(plan.remainingAtomic.abs()),
                       style: TextStyle(
                         fontSize: 28,
                         height: 1.2,
@@ -192,8 +194,7 @@ class BudgetSummaryCard extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     [
-                      'Terpakai ${budget.money(plan.spentAtomic).format()} '
-                          'dari ${budget.money(plan.limitAtomic).format()}',
+                      'Terpakai ${_show(plan.spentAtomic)} dari ${_show(plan.limitAtomic)}',
                       if (plan.daysLeft > 0) daysLeftLabel(plan.daysLeft),
                     ].join(', '),
                     style: const TextStyle(
@@ -255,6 +256,11 @@ class BudgetSummaryCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  String _show(int atomic) {
+    final money = budget.money(atomic);
+    return hideAmounts ? money.masked : money.format();
   }
 
   static double _use(BudgetPot pot) => pot.spentAtomic / pot.limitAtomic;

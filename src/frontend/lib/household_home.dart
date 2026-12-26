@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import 'api/auth_repository.dart';
 import 'api/models.dart';
+import 'budget/budget_card.dart';
+import 'budget/budget_repository.dart';
+import 'budget/budget_screen.dart';
 import 'finance/bills_screen.dart';
 import 'finance/debts_screen.dart';
 import 'finance/finance_tokens.dart';
@@ -41,6 +44,7 @@ class _HouseholdHomeState extends State<HouseholdHome> {
   late Future<Dashboard> _dashboard;
   late Future<CandidateList> _reviews;
   late Future<MonthlyCashflow> _cashflow;
+  late Future<BudgetOverview> _budget;
   late Future<RecurringBillList> _bills;
   late Future<HouseholdPeople> _people;
   late Future<List<ListSummary>> _lists;
@@ -63,6 +67,7 @@ class _HouseholdHomeState extends State<HouseholdHome> {
     _dashboard = widget.auth.dashboard();
     _reviews = widget.auth.candidates();
     _cashflow = widget.auth.monthlyCashflow();
+    _budget = BudgetRepository(widget.auth).overview();
     _bills = widget.auth.bills();
     _people = widget.auth.people();
     _lists = ListsRepository(widget.auth).lists();
@@ -75,6 +80,7 @@ class _HouseholdHomeState extends State<HouseholdHome> {
       _reviews.then<void>((_) {}, onError: (Object _) {}),
       _bills.then<void>((_) {}, onError: (Object _) {}),
       _cashflow.then<void>((_) {}, onError: (Object _) {}),
+      _budget.then<void>((_) {}, onError: (Object _) {}),
       _people.then<void>((_) {}, onError: (Object _) {}),
       _lists.then<void>((_) {}, onError: (Object _) {}),
     ]);
@@ -336,6 +342,29 @@ class _HouseholdHomeState extends State<HouseholdHome> {
                             const SizedBox(height: 6),
                             line('Sisa bulan ini', flow.net),
                           ],
+                        );
+                      },
+                    ),
+                    FutureBuilder<BudgetOverview>(
+                      future: _budget,
+                      builder: (context, snapshot) {
+                        final budget = snapshot.data;
+                        // Nothing to say without a budget, and a failure here
+                        // already shows as the summary above failing.
+                        if (budget?.plan == null) {
+                          return const SizedBox.shrink();
+                        }
+                        return BudgetLine(
+                          budget: budget!,
+                          hideAmounts: !_visible,
+                          onOpen: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => BudgetScreen(auth: widget.auth),
+                              ),
+                            );
+                            if (mounted) await _refresh();
+                          },
                         );
                       },
                     ),
@@ -1045,174 +1074,6 @@ class _ListsCard extends StatelessWidget {
       );
     },
   );
-}
-
-/// How the month's spending sits against the budgets the household set, told
-/// by Tunas. Every word and mood comes from the categories' real numbers.
-class BudgetMoodCard extends StatelessWidget {
-  const BudgetMoodCard({super.key, required this.spending, this.onOpen});
-  final MonthlySpending spending;
-  final VoidCallback? onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final budgeted = spending.items
-        .where((c) => (c.budgetAtomic ?? 0) > 0)
-        .toList();
-    if (budgeted.isEmpty) {
-      return Material(
-        color: const Color(0xFFF1F6EF),
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onOpen,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 12, 16),
-            child: Row(
-              children: [
-                const Tunas(size: 78),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Text(
-                        'Pasang anggaran bulanan',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Beri batas per kategori, lalu Tunas mengabari saat pengeluaran mendekati batas.',
-                        style: TextStyle(
-                          color: AppColors.mutedInk,
-                          fontSize: 13,
-                          height: 1.4,
-                        ),
-                      ),
-                      SizedBox(height: 8),
-                      Text(
-                        'Atur anggaran',
-                        style: TextStyle(
-                          color: AppColors.forest,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-    final over = budgeted
-        .where((c) => c.spentAtomic > c.budgetAtomic!)
-        .map((c) => c.name)
-        .toList();
-    final near = budgeted
-        .where(
-          (c) =>
-              c.spentAtomic <= c.budgetAtomic! &&
-              c.spentAtomic >= c.budgetAtomic! * 3 ~/ 4,
-        )
-        .map((c) => c.name)
-        .toList();
-    final spent = budgeted.fold<int>(0, (n, c) => n + c.spentAtomic);
-    final limit = budgeted.fold<int>(0, (n, c) => n + c.budgetAtomic!);
-    final share = limit == 0 ? 0.0 : spent / limit;
-    final TunasMood mood;
-    final String title;
-    final String detail;
-    final Color ground;
-    if (over.isNotEmpty) {
-      mood = TunasMood.puzzled;
-      title = 'Ada anggaran yang lewat';
-      detail = 'Lewat: ${_names(over)}.';
-      ground = const Color(0xFFFBE3D7);
-    } else if (near.isNotEmpty) {
-      mood = TunasMood.puzzled;
-      title = 'Hampir sampai batas';
-      detail = 'Sudah 75% atau lebih: ${_names(near)}.';
-      ground = const Color(0xFFFFF1E6);
-    } else {
-      mood = TunasMood.wave;
-      title = 'Anggaran aman';
-      detail = 'Semua kategori masih di bawah 75% anggaran bulan ini.';
-      ground = _sage;
-    }
-    return Material(
-      color: ground,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 12, 16),
-          child: Row(
-            children: [
-              Tunas(size: 78, mood: mood),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      detail,
-                      style: const TextStyle(
-                        color: AppColors.mutedInk,
-                        fontSize: 13,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Semantics(
-                      label:
-                          '${(share * 100).round()} persen dari total anggaran terpakai',
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween(begin: 0, end: share.clamp(0.0, 1.0)),
-                          duration: MediaQuery.disableAnimationsOf(context)
-                              ? Duration.zero
-                              : const Duration(milliseconds: 900),
-                          curve: Curves.easeOutCubic,
-                          builder: (context, value, _) =>
-                              LinearProgressIndicator(
-                                value: value,
-                                minHeight: 8,
-                                color: over.isNotEmpty || near.isNotEmpty
-                                    ? AppColors.deepClay
-                                    : AppColors.forest,
-                                backgroundColor: Colors.white,
-                              ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  static String _names(List<String> names) => names.length <= 2
-      ? names.join(' dan ')
-      : '${names.take(2).join(', ')}, dan ${names.length - 2} lainnya';
 }
 
 /// A money figure that counts up from zero the first time it appears.

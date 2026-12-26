@@ -103,6 +103,23 @@ Purpose: make daily recording, email candidate triage, account inspection, debt 
   Supports recording new repayments from an account, linking existing ledger transactions without double-charging, or manual entries.
 - Riwayat & Akun: Riwayat pairs search with account, category, and type filter pills and groups entries by calendar day with account and category metadata on each row.
   Tapping an account in Akun & aset opens an Account Detail sheet showing balance, actions (Catat, Ubah saldo/Catat nilai, Ubah nama, Hapus/Arsipkan), the last five transactions, and a jump to filtered Riwayat.
-- Categories: Pengeluaran and Pemasukan tabs with full add, rename, budget edit, and safe delete with transaction reassignment.
+- Categories: Pengeluaran and Pemasukan tabs as hairline rows with full add, rename, and safe delete with transaction reassignment.
+  Budgets live in Anggaran, never on a single category.
   Ringkasan renders monthly category spending as a donut chart with centered total and percentage breakdown.
 - Typography and contrast: Noto Sans with tabular figures for aligned financial columns; target WCAG AA contrast of 4.5:1 for body text and 3:1 for large text; no decorative emoji, no em dashes, no glassmorphism or glow.
+
+## Anggaran and weekly review direction
+
+Purpose: let the couple sit down once a week and agree on what to change, without reading a ledger.
+
+- Anggaran is one monthly cap split into pots, and one catch-all pot takes everything the others leave, so the pots always add up to what was really spent.
+- The remaining amount is the largest figure, because "how much is left" is the question people open the page with.
+- Every budget bar carries a thin ink tick for today, so a bar can be read against the month: 70% used is fine on the 25th and a problem on the 5th.
+- Bills paid once a month have no tick, because pace means nothing for them.
+- Forest fills a bar that is on track and clay fills one at 90% or more, always with the words Sisa or Lewat beside it.
+- A target such as Sedekah is never shown in clay and never praised for being low.
+- Setting a budget happens on one page with an amount beside every pot and a running line that says what is still to be divided.
+- Evaluasi mingguan reads top to bottom as one sentence, the week's seven bars, then Yang berjalan baik, Yang meleset, and Yang perlu dijaga.
+- Every sentence names a pot, an amount, and where possible the single purchase behind it.
+- The daily chart has one series, so it uses one hue with the selected day darker, and a line for the even daily share.
+- The export is an A4 report with the same order and words as the screen, plus a CSV with plain numbers.

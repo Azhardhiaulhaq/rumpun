@@ -6,13 +6,27 @@ import 'package:flutter/widgets.dart';
 
 import 'api/auth_repository.dart';
 
+/// The screen a notification is about.
+({String name, Object? arguments}) notificationTarget(
+  Map<String, dynamic> data,
+) => switch (data['kind']) {
+  'list_items' => (name: '/lists', arguments: data['list_id']),
+  'location_started' ||
+  'location_arrival' => (name: '/location', arguments: null),
+  'budget_alert' => (name: '/budget', arguments: null),
+  'weekly_budget' => (
+    name: '/budget-week',
+    arguments: DateTime.tryParse(data['week_start'] as String? ?? ''),
+  ),
+  'bill_due' => (name: '/bills', arguments: null),
+  _ => (name: '/review', arguments: null),
+};
+
 class PushNotifications with WidgetsBindingObserver {
   PushNotifications(
     this.auth, {
-    required this.onReview,
+    required this.onOpen,
     required this.onForeground,
-    this.onLocation,
-    this.onList,
   }) {
     auth.addListener(_sessionChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -28,9 +42,7 @@ class PushNotifications with WidgetsBindingObserver {
   }
 
   final AuthRepository auth;
-  final void Function() onReview;
-  final void Function()? onLocation;
-  final void Function(String? listId)? onList;
+  final void Function(Map<String, dynamic> data) onOpen;
   final void Function(RemoteMessage) onForeground;
   StreamSubscription<String>? _tokenRefresh;
   StreamSubscription<RemoteMessage>? _opened;
@@ -142,21 +154,7 @@ class PushNotifications with WidgetsBindingObserver {
         });
   }
 
-  void _handleMessage(RemoteMessage message) {
-    if (message.data['kind'] == 'list_items') {
-      onList?.call(message.data['list_id'] as String?);
-      return;
-    }
-    if (message.data['kind'] == 'location_started' ||
-        message.data['kind'] == 'location_arrival') {
-      onLocation?.call();
-      return;
-    }
-    if (message.data['kind'] == 'candidate_review' ||
-        message.data['kind'] == 'budget_alert') {
-      onReview();
-    }
-  }
+  void _handleMessage(RemoteMessage message) => onOpen(message.data);
 
   void dispose() {
     _disposed = true;

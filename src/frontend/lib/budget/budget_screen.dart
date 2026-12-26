@@ -10,8 +10,11 @@ import 'weekly_review_screen.dart';
 
 /// The month's budget, pot by pot.
 class BudgetScreen extends StatefulWidget {
-  const BudgetScreen({super.key, required this.auth});
+  const BudgetScreen({super.key, required this.auth, this.month});
   final AuthRepository auth;
+
+  /// `YYYY-MM`, the current month when null.
+  final String? month;
 
   @override
   State<BudgetScreen> createState() => _BudgetScreenState();
@@ -19,7 +22,7 @@ class BudgetScreen extends StatefulWidget {
 
 class _BudgetScreenState extends State<BudgetScreen> {
   late final _repository = BudgetRepository(widget.auth);
-  String _month = currentMonthParam();
+  late String _month = widget.month ?? currentMonthParam();
   late Future<BudgetOverview> _future = _repository.overview(month: _month);
 
   void _load([String? month]) {

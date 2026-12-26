@@ -655,11 +655,11 @@ class _Pots extends StatelessWidget {
                     TextSpan(
                       text:
                           ', ${switch (pot.kind) {
-                            PotKind.daily => 'jatah ${review.money(pot.shareAtomic).format()}',
-                            PotKind.monthly => 'dibayar bulanan',
-                            PotKind.goal => 'target bulanan',
-                          }}. Bulan ini ${review.money(pot.monthSpentAtomic).compact} '
-                          'dari ${review.money(pot.monthLimitAtomic).compact}.'
+                                    PotKind.daily => 'jatah ${review.money(pot.shareAtomic).format()}',
+                                    PotKind.monthly => 'dibayar bulanan',
+                                    PotKind.goal => 'target bulanan',
+                                  }}. Bulan ini ${review.money(pot.monthSpentAtomic).compact} '
+                                  'dari ${review.money(pot.monthLimitAtomic).compact}.'
                               .replaceAll('Rp ', 'Rp\u00a0'),
                     ),
                   ],
