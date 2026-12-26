@@ -913,6 +913,13 @@ class AuthRepository extends ChangeNotifier {
     ),
   );
 
+  Future<Object?> budgetRequest(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+  }) =>
+      _authed((token) => _client.budgetRequest(method, path, token, body: body));
+
   Future<void> invite({required String email, required String role}) => _authed(
     (token) => _client.invite(accessToken: token, email: email, role: role),
   );

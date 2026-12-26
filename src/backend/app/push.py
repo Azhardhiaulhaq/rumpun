@@ -9,25 +9,19 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import google.auth
 import requests
 from google.auth.transport.requests import Request
-from sqlalchemy import exists, func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
 from app.list_notifications import LIST_KIND, refresh_for_delivery
 from app.location_notifications import LOCATION_KINDS, delivery_allowed
 from app.models import (
-    AccountKind,
     CandidateState,
-    Category,
-    FinancialAccount,
     Household,
-    LedgerTransaction,
     Membership,
     NotificationOutbox,
-    Posting,
     PushDevice,
     TransactionCandidate,
-    TransactionStatus,
     User,
     utcnow,
 )
@@ -80,7 +74,7 @@ class FirebaseSender:
         return False
 
 
-def _queue(
+def queue_notification(
     db: Session,
     *,
     key: str,
@@ -145,7 +139,7 @@ def queue_candidate_review(
         pending.data_json = _review_data(ids)
         pending.body = _review_body(len(ids))
         return
-    _queue(
+    queue_notification(
         db,
         key=f"candidate:{candidate.id}:{user_id}",
         user_id=user_id,
@@ -174,75 +168,6 @@ def _review_body(count: int) -> str:
     if count == 1:
         return "Ada usulan dari email yang menunggu keputusanmu."
     return f"Ada {count} usulan dari email yang menunggu keputusanmu."
-
-
-def queue_budget_alerts(
-    db: Session, household: Household, category: Category, occurred_at: datetime
-) -> None:
-    if category.budget_atomic is None or category.budget_atomic <= 0:
-        return
-    try:
-        zone: tzinfo = ZoneInfo(household.timezone)
-    except ZoneInfoNotFoundError:
-        zone = UTC
-    local = occurred_at.replace(tzinfo=occurred_at.tzinfo or UTC).astimezone(zone)
-    today = datetime.now(zone)
-    if (local.year, local.month) != (today.year, today.month):
-        return
-    month_start = datetime(local.year, local.month, 1, tzinfo=zone).astimezone(UTC)
-    next_month = (
-        datetime(local.year + 1, 1, 1, tzinfo=zone)
-        if local.month == 12
-        else datetime(local.year, local.month + 1, 1, tzinfo=zone)
-    ).astimezone(UTC)
-    reversal = aliased(LedgerTransaction)
-    reversed_entry = exists(
-        select(reversal.id).where(
-            reversal.reverses_transaction_id == Posting.transaction_id,
-            reversal.status == TransactionStatus.POSTED,
-        )
-    )
-    spent = (
-        db.scalar(
-            select(func.coalesce(func.sum(-Posting.amount_atomic), 0))
-            .join(LedgerTransaction, LedgerTransaction.id == Posting.transaction_id)
-            .join(FinancialAccount, FinancialAccount.id == Posting.account_id)
-            .where(
-                LedgerTransaction.household_id == household.id,
-                LedgerTransaction.category_id == category.id,
-                LedgerTransaction.transaction_type.in_(["expense", "refund"]),
-                LedgerTransaction.status == TransactionStatus.POSTED,
-                LedgerTransaction.occurred_at >= month_start,
-                LedgerTransaction.occurred_at < next_month,
-                FinancialAccount.kind != AccountKind.EQUITY,
-                FinancialAccount.visibility == "household",
-                Posting.currency == household.base_currency,
-                ~reversed_entry,
-            )
-        )
-        or 0
-    )
-    if spent < category.budget_atomic * 9 // 10:
-        return
-    level = "over" if spent >= category.budget_atomic else "near"
-    title = "Anggaran terlampaui" if level == "over" else "Anggaran hampir habis"
-    body = f"Periksa anggaran {category.name} bulan ini."
-    user_ids = db.scalars(
-        select(Membership.user_id)
-        .join(User, User.id == Membership.user_id)
-        .where(Membership.household_id == household.id, User.is_active.is_(True))
-    ).all()
-    for user_id in user_ids:
-        _queue(
-            db,
-            key=f"budget:{category.id}:{local.year:04d}-{local.month:02d}:{level}:{user_id}",
-            user_id=user_id,
-            household_id=household.id,
-            kind="budget_alert",
-            title=title,
-            body=body,
-            data={"kind": "budget_alert", "category_id": str(category.id)},
-        )
 
 
 def dispatch_pending(db: Session, sender: PushSender, *, limit: int = 100) -> int:
@@ -384,7 +309,7 @@ def queue_bill_reminders(db: Session) -> int:
         else:
             body = f"{bill.name} jatuh tempo {days_left} hari lagi."
         for user_id in members:
-            _queue(
+            queue_notification(
                 db,
                 key=f"bill_due:{bill.id}:{period}:{user_id}",
                 user_id=user_id,

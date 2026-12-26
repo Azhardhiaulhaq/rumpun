@@ -22,7 +22,6 @@ from app.models import (
     TransactionStatus,
     utcnow,
 )
-from app.push import queue_budget_alerts
 from app.routers.transactions import _account_for, _ensure_writer, _equity_account
 from app.schemas import (
     RecurringBillCreateRequest,
@@ -358,10 +357,6 @@ def pay_bill(
             db.flush()
             debt_payment_id = dp.id
             _sync_debt_status(db, linked_debt)
-        elif tx_category_id is not None:
-            category = db.get(Category, tx_category_id)
-            if category is not None:
-                queue_budget_alerts(db, auth.household, category, occurred_at)
     elif bill.debt_id is not None:
         linked_debt = db.get(Debt, bill.debt_id)
         if linked_debt is not None:

@@ -97,6 +97,14 @@ String describeAuthError(Object error) {
         return 'Kategori itu tidak cocok untuk pengeluaran.';
       case 'category_required':
         return 'Tambahkan kategori pengeluaran dulu.';
+      case 'budget_not_set':
+        return 'Buat anggaran bulanan dulu supaya ada yang bisa dievaluasi.';
+      case 'budget_changed':
+        return 'Anggaran baru saja diubah anggota lain. Muat ulang dulu.';
+      case 'week_in_future':
+        return 'Minggu itu belum dimulai.';
+      case 'week_too_old':
+        return 'Pilih minggu yang lebih baru.';
       case 'list_read_only':
         return 'Peranmu hanya bisa melihat daftar, belum bisa mengubahnya.';
       case 'list_not_found':

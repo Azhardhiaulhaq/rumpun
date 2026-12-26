@@ -4,21 +4,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    AccountKind,
     CandidateState,
-    Category,
-    FinancialAccount,
-    Household,
-    LedgerTransaction,
     NotificationOutbox,
-    Posting,
     PushDevice,
     TransactionCandidate,
-    TransactionStatus,
-    User,
-    utcnow,
 )
-from app.push import dispatch_pending, queue_budget_alerts, queue_candidate_review, token_digest
+from app.push import dispatch_pending, queue_candidate_review, token_digest
 
 
 class RecordingSender:
@@ -67,78 +58,6 @@ def test_new_review_candidate_is_queued_once_and_cancelled_after_review(
     db.commit()
     assert dispatch_pending(db, sender) == 0
     assert len(sender.messages) == 1
-
-
-def test_budget_alerts_at_near_and_over_threshold(
-    db: Session, registered: dict[str, object]
-) -> None:
-    household_id = uuid.UUID(str(registered["household"]["id"]))
-    household = db.get(Household, household_id)
-    assert household is not None
-    user = db.scalar(select(User).where(User.email == "owner@example.com"))
-    assert user is not None
-    category = db.scalar(
-        select(Category).where(
-            Category.household_id == household_id,
-            Category.category_type == "expense",
-        )
-    )
-    assert category is not None
-    category.budget_atomic = 100
-    cash = db.scalar(
-        select(FinancialAccount).where(
-            FinancialAccount.household_id == household_id,
-            FinancialAccount.kind == AccountKind.CASH,
-        )
-    )
-    equity = db.scalar(
-        select(FinancialAccount).where(
-            FinancialAccount.household_id == household_id,
-            FinancialAccount.kind == AccountKind.EQUITY,
-        )
-    )
-    assert cash is not None and equity is not None
-
-    for amount in (90, 10):
-        transaction = LedgerTransaction(
-            household_id=household_id,
-            transaction_type="expense",
-            category_id=category.id,
-            status=TransactionStatus.POSTED,
-            description="Budget check",
-            occurred_at=utcnow(),
-            created_by_user_id=user.id,
-        )
-        db.add(transaction)
-        db.flush()
-        db.add_all(
-            [
-                Posting(
-                    household_id=household_id,
-                    transaction_id=transaction.id,
-                    account_id=cash.id,
-                    amount_atomic=-amount,
-                    currency="IDR",
-                ),
-                Posting(
-                    household_id=household_id,
-                    transaction_id=transaction.id,
-                    account_id=equity.id,
-                    amount_atomic=amount,
-                    currency="IDR",
-                ),
-            ]
-        )
-        db.flush()
-        queue_budget_alerts(db, household, category, transaction.occurred_at)
-        db.commit()
-    events = db.scalars(
-        select(NotificationOutbox).where(NotificationOutbox.kind == "budget_alert")
-    ).all()
-    assert {event.title for event in events} == {
-        "Anggaran hampir habis",
-        "Anggaran terlampaui",
-    }
 
 
 def _review_candidates(

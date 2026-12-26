@@ -4,6 +4,7 @@ from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 from app import (  # noqa: F401
+    budget_models,
     debt_models,
     finance_extras_models,
     list_models,

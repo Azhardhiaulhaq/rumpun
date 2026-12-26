@@ -20,9 +20,11 @@ For local Docker testing, place a service account JSON file in `src/backend/fire
 The credentials directory is ignored by Git.
 
 The API stores FCM tokens per signed-in user and household.
-It queues a notification when Gmail creates a new review candidate, and when a household expense category reaches 90% or 100% of its monthly budget.
+It queues a notification when Gmail creates a new review candidate.
+The push worker itself queues budget notifications: when a budget pot or the monthly cap reaches 90% or 100%, and on Monday morning for the weekly review.
 New review candidates join the person's notification that is still waiting to be sent, so a large lookback sends one summary instead of one notification per email.
 Notifications contain a generic message rather than email or transaction details.
+Budget notifications name the pot and a percentage, never an amount.
 The push worker checks that the candidate still needs review and that the recipient still belongs to the household before sending.
 
 ## App behavior
@@ -48,7 +50,7 @@ flutter build apk --release --dart-define-from-file=.env \
 - Confirm Google OAuth's redirect URI matches the deployed HTTPS callback.
 - Confirm the Gmail OAuth consent configuration permits the intended users.
 - Confirm a signed-in Android device registers one token and receives a new review notification.
-- Confirm 90% and 100% budget events each notify once in a month.
+- Confirm 90% and 100% budget events each notify once in a month, and that tapping one opens Anggaran.
 - Confirm a second sync over the same days discovers zero previously seen messages.
 
 iOS push delivery is deferred until APNs credentials are configured in Firebase.

@@ -1,0 +1,214 @@
+{
+ "month": "2026-12",
+ "currency": "IDR",
+ "minor_unit": 0,
+ "near_percent": 90,
+ "plan": {
+  "version": 1,
+  "monthly_limit_atomic": 12000000,
+  "spent_atomic": 5415000,
+  "days_left": 11,
+  "pots": [
+   {
+    "id": "c2d209e4-1255-4521-80d6-6d97df68d540",
+    "name": "Makan",
+    "limit_atomic": 3000000,
+    "spent_atomic": 975000,
+    "kind": "daily",
+    "is_catch_all": false,
+    "uncategorized_atomic": 0,
+    "categories": [
+     {
+      "id": "1d70c137-04d8-41e2-aaad-9a7a420b7434",
+      "name": "Makan",
+      "spent_atomic": 975000,
+      "assigned": true
+     }
+    ]
+   },
+   {
+    "id": "9478a649-a57e-48a8-ba85-2f91ec5de64b",
+    "name": "Belanja + Pakaian",
+    "limit_atomic": 1500000,
+    "spent_atomic": 1720000,
+    "kind": "daily",
+    "is_catch_all": false,
+    "uncategorized_atomic": 0,
+    "categories": [
+     {
+      "id": "9c9c1e28-de29-4af9-a2b0-e5b4b35aae5d",
+      "name": "Belanja",
+      "spent_atomic": 1480000,
+      "assigned": true
+     },
+     {
+      "id": "30854688-b4b4-4565-a094-f86ae68f8628",
+      "name": "Pakaian",
+      "spent_atomic": 240000,
+      "assigned": true
+     }
+    ]
+   },
+   {
+    "id": "5fb5ebad-f081-4532-86fe-b0b302efe762",
+    "name": "Belanja dapur",
+    "limit_atomic": 1000000,
+    "spent_atomic": 590000,
+    "kind": "daily",
+    "is_catch_all": false,
+    "uncategorized_atomic": 0,
+    "categories": [
+     {
+      "id": "06a37b43-ec60-4626-a89d-d14e69090e72",
+      "name": "Belanja dapur",
+      "spent_atomic": 590000,
+      "assigned": true
+     }
+    ]
+   },
+   {
+    "id": "07af8c00-47b4-40d8-8c4f-1f090d81bcc8",
+    "name": "Transportasi",
+    "limit_atomic": 1500000,
+    "spent_atomic": 590000,
+    "kind": "daily",
+    "is_catch_all": false,
+    "uncategorized_atomic": 0,
+    "categories": [
+     {
+      "id": "9650b605-3412-464c-8b2f-6aca849832a3",
+      "name": "Transportasi",
+      "spent_atomic": 590000,
+      "assigned": true
+     }
+    ]
+   },
+   {
+    "id": "e424e34b-73b8-41c6-8b71-15a3b88476d8",
+    "name": "Listrik, air, internet",
+    "limit_atomic": 1200000,
+    "spent_atomic": 640000,
+    "kind": "monthly",
+    "is_catch_all": false,
+    "uncategorized_atomic": 0,
+    "categories": [
+     {
+      "id": "34565949-9025-46bc-8da0-ac7875a94693",
+      "name": "Listrik, air, internet",
+      "spent_atomic": 640000,
+      "assigned": true
+     }
+    ]
+   },
+   {
+    "id": "6a2ec496-0769-4fd2-a4e2-726b3b0713cd",
+    "name": "Jajan + Minuman",
+    "limit_atomic": 800000,
+    "spent_atomic": 305000,
+    "kind": "daily",
+    "is_catch_all": false,
+    "uncategorized_atomic": 0,
+    "categories": [
+     {
+      "id": "f0d60d30-f7f8-485a-ba89-063ade4d8250",
+      "name": "Jajan",
+      "spent_atomic": 305000,
+      "assigned": true
+     },
+     {
+      "id": "383c0530-95fe-4393-8ddd-ef98b9280898",
+      "name": "Minuman",
+      "spent_atomic": 0,
+      "assigned": true
+     }
+    ]
+   },
+   {
+    "id": "99ed0dc0-a9df-4f06-b0ed-b79791ccc518",
+    "name": "Langganan",
+    "limit_atomic": 600000,
+    "spent_atomic": 320000,
+    "kind": "monthly",
+    "is_catch_all": false,
+    "uncategorized_atomic": 0,
+    "categories": [
+     {
+      "id": "75ebac38-6a86-4367-b5a7-fb91cbdd9e8b",
+      "name": "Langganan",
+      "spent_atomic": 320000,
+      "assigned": true
+     }
+    ]
+   },
+   {
+    "id": "e137a70d-d62d-472e-92a2-2be39877cd56",
+    "name": "Sedekah",
+    "limit_atomic": 800000,
+    "spent_atomic": 150000,
+    "kind": "goal",
+    "is_catch_all": false,
+    "uncategorized_atomic": 0,
+    "categories": [
+     {
+      "id": "eca72a3d-c098-41da-8963-93b620230da4",
+      "name": "Sedekah",
+      "spent_atomic": 150000,
+      "assigned": true
+     }
+    ]
+   },
+   {
+    "id": "e5cd8300-83cc-432e-bfa7-aaf2c5960089",
+    "name": "Laundry + Pulsa",
+    "limit_atomic": 400000,
+    "spent_atomic": 0,
+    "kind": "daily",
+    "is_catch_all": false,
+    "uncategorized_atomic": 0,
+    "categories": [
+     {
+      "id": "f1ed6dee-853b-4b7f-b04e-0b943ff25e33",
+      "name": "Laundry",
+      "spent_atomic": 0,
+      "assigned": true
+     },
+     {
+      "id": "1f22f4c4-e944-4bc2-b47e-568b6ddf874d",
+      "name": "Pulsa dan kuota",
+      "spent_atomic": 0,
+      "assigned": true
+     }
+    ]
+   },
+   {
+    "id": "2f5cad81-eed6-4b8c-bd3a-4df7a42a9f0a",
+    "name": "Buffer / Lain-lain",
+    "limit_atomic": 1200000,
+    "spent_atomic": 125000,
+    "kind": "daily",
+    "is_catch_all": true,
+    "uncategorized_atomic": 0,
+    "categories": [
+     {
+      "id": "1961b4a3-8b0e-4d46-8472-8a9baadb148c",
+      "name": "General expense",
+      "spent_atomic": 0,
+      "assigned": false
+     },
+     {
+      "id": "1e7e0e7c-1b98-4ee3-a537-dbde717ff68c",
+      "name": "Kado",
+      "spent_atomic": 125000,
+      "assigned": false
+     },
+     {
+      "id": "d688e71b-4bde-4008-b006-fa6e45523231",
+      "name": "Listrik",
+      "spent_atomic": 0,
+      "assigned": false
+     }
+    ]
+   }
+  ]
+ }
+}

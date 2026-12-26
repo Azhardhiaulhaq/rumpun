@@ -62,6 +62,13 @@ class ApiClient {
     timeout: timeout,
   );
 
+  Future<Object?> budgetRequest(
+    String method,
+    String path,
+    String accessToken, {
+    Map<String, dynamic>? body,
+  }) => _raw(method, '/budget$path', body, accessToken: accessToken);
+
   Future<Map<String, dynamic>> post(
     String path,
     Map<String, dynamic> body, {

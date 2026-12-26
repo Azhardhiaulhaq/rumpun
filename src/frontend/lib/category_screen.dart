@@ -53,17 +53,6 @@ class _CategoryScreenState extends State<CategoryScreen> {
     required List<SpendingCategory> allCategories,
   }) async {
     final name = TextEditingController(text: category?.name ?? '');
-    final currency = widget.auth.session?.household?.baseCurrency ?? 'IDR';
-    final minorUnit = defaultMinorUnit(currency);
-    final budget = TextEditingController(
-      text: category?.budgetAtomic == null
-          ? ''
-          : Money(
-              atomic: category!.budgetAtomic!,
-              currency: currency,
-              minorUnit: minorUnit,
-            ).format().replaceFirst(RegExp(r'^\S+\s+'), ''),
-    );
     var type = category?.type ?? _tab;
     String? error;
     var saving = false;
@@ -113,24 +102,6 @@ class _CategoryScreenState extends State<CategoryScreen> {
                   onSelectionChanged: (v) => update(() => type = v.first),
                 ),
               ],
-              if (type == 'expense') ...[
-                const SizedBox(height: 14),
-                TextField(
-                  controller: budget,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: minorUnit == 0
-                      ? const [ThousandsFormatter()]
-                      : null,
-                  decoration: InputDecoration(
-                    labelText: 'Anggaran bulanan (opsional)',
-                    prefixText: '${currency == 'IDR' ? 'Rp' : currency} ',
-                    helperText: 'Kosongkan untuk tanpa batas anggaran.',
-                    helperMaxLines: 2,
-                  ),
-                ),
-              ],
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
@@ -148,15 +119,8 @@ class _CategoryScreenState extends State<CategoryScreen> {
                     ? null
                     : () async {
                         final trimmedName = name.text.trim();
-                        final amount = budget.text.trim().isEmpty
-                            ? null
-                            : parseMoneyInput(budget.text, minorUnit);
-                        if (trimmedName.isEmpty ||
-                            (budget.text.trim().isNotEmpty &&
-                                (amount == null || amount <= 0))) {
-                          update(
-                            () => error = 'Isi nama dan anggaran yang benar.',
-                          );
+                        if (trimmedName.isEmpty) {
+                          update(() => error = 'Isi nama kategorinya dulu.');
                           return;
                         }
                         update(() {
@@ -168,14 +132,11 @@ class _CategoryScreenState extends State<CategoryScreen> {
                             await widget.auth.createCategory(
                               name: trimmedName,
                               type: type,
-                              budgetAtomic: type == 'expense' ? amount : null,
                             );
                           } else {
                             await widget.auth.updateCategory(
                               id: category.id,
                               name: trimmedName,
-                              budgetAtomic: type == 'expense' ? amount : null,
-                              updateBudget: type == 'expense',
                             );
                           }
                           if (sheetContext.mounted) {
@@ -250,10 +211,11 @@ class _CategoryScreenState extends State<CategoryScreen> {
       return false;
     }
 
-    String? targetId = peers
-        .where((c) => c.name == 'Lain-lain' || c.name == 'General income')
-        .firstOrNull
-        ?.id ??
+    String? targetId =
+        peers
+            .where((c) => c.name == 'Lain-lain' || c.name == 'General income')
+            .firstOrNull
+            ?.id ??
         peers.firstOrNull?.id;
     String? dialogError;
     var deleting = false;
@@ -337,7 +299,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.paper,
     appBar: AppBar(
-      title: const Text('Kategori & anggaran'),
+      title: const Text('Kategori'),
       backgroundColor: AppColors.paper,
     ),
     body: FutureBuilder<_CategoryPageData>(
@@ -363,8 +325,9 @@ class _CategoryScreenState extends State<CategoryScreen> {
         final data = snapshot.data!;
         final report = data.spending;
         final spentById = {for (final item in report.items) item.id: item};
-        final visibleCategories =
-            data.allCategories.where((c) => c.type == _tab).toList();
+        final visibleCategories = data.allCategories
+            .where((c) => c.type == _tab)
+            .toList();
 
         return RefreshIndicator(
           color: AppColors.forest,
@@ -421,15 +384,13 @@ class _CategoryScreenState extends State<CategoryScreen> {
               const SizedBox(height: 14),
               Text(
                 _tab == 'expense'
-                    ? 'Anggaran bulan ${report.month}'
+                    ? 'Pengeluaran ${formatMonthLabel(report.month)}'
                     : 'Kategori pemasukan',
-                style: Theme.of(context).textTheme.headlineMedium,
+                style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 4),
               Text(
-                _tab == 'expense'
-                    ? 'Ketuk kategori untuk ubah nama, atur anggaran, atau hapus.'
-                    : 'Ketuk kategori untuk mengubah nama atau menghapus.',
+                'Ketuk kategori untuk mengubah nama atau menghapus.',
                 style: const TextStyle(color: AppColors.mutedInk),
               ),
               if (canWrite) ...[
@@ -467,13 +428,14 @@ class _CategoryScreenState extends State<CategoryScreen> {
                   ),
                 )
               else
-                for (final c in visibleCategories) ...[
-                  _CategoryRowCard(
+                for (final c in visibleCategories)
+                  _CategoryRow(
                     category: c,
-                    spentAtomic: spentById[c.id]?.spentAtomic ?? 0,
-                    currency: report.currency,
-                    minorUnit: report.minorUnit,
-                    canWrite: canWrite,
+                    spent: Money(
+                      atomic: spentById[c.id]?.spentAtomic ?? 0,
+                      currency: report.currency,
+                      minorUnit: report.minorUnit,
+                    ),
                     onTap: canWrite
                         ? () => _openEditor(
                             category: c,
@@ -481,8 +443,6 @@ class _CategoryScreenState extends State<CategoryScreen> {
                           )
                         : null,
                   ),
-                  const SizedBox(height: 10),
-                ],
             ],
           ),
         );
@@ -491,132 +451,64 @@ class _CategoryScreenState extends State<CategoryScreen> {
   );
 }
 
-class _CategoryRowCard extends StatelessWidget {
-  const _CategoryRowCard({
-    required this.category,
-    required this.spentAtomic,
-    required this.currency,
-    required this.minorUnit,
-    required this.canWrite,
-    this.onTap,
-  });
+class _CategoryRow extends StatelessWidget {
+  const _CategoryRow({required this.category, required this.spent, this.onTap});
 
   final SpendingCategory category;
-  final int spentAtomic;
-  final String currency;
-  final int minorUnit;
-  final bool canWrite;
+  final Money spent;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final c = category;
-    final spentMoney = Money(
-      atomic: spentAtomic,
-      currency: currency,
-      minorUnit: minorUnit,
-    );
-    final budgetMoney = c.budgetAtomic == null
-        ? null
-        : Money(
-            atomic: c.budgetAtomic!,
-            currency: currency,
-            minorUnit: minorUnit,
-          );
-
-    return Material(
-      color: AppColors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.hairline),
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: Container(
+      constraints: const BoxConstraints(minHeight: 60),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.hairline)),
       ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          c.name,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${c.transactionCount} transaksi',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.mutedInk,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (canWrite)
-                    const Icon(
-                      Icons.edit_outlined,
-                      size: 19,
-                      color: AppColors.forest,
-                    ),
-                ],
-              ),
-              if (c.type == 'expense') ...[
-                const SizedBox(height: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  '${spentMoney.format()} / ${budgetMoney?.format() ?? 'Tanpa anggaran'}',
+                  category.name,
                   style: const TextStyle(
-                    fontSize: 13.5,
-                    color: FinanceColors.slate,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: tabularNumbers,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
                   ),
                 ),
-                if (c.budgetAtomic != null) ...[
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      value: (spentAtomic / c.budgetAtomic!).clamp(0.0, 1.0),
-                      minHeight: 7,
-                      color: spentAtomic >= c.budgetAtomic! * 0.9
-                          ? AppColors.clay
-                          : AppColors.forest,
-                      backgroundColor: AppColors.paper,
-                    ),
+                Text(
+                  '${category.transactionCount} transaksi',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.mutedInk,
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    spentAtomic > c.budgetAtomic!
-                        ? 'Melebihi anggaran'
-                        : spentAtomic >= c.budgetAtomic! * 0.9
-                            ? 'Hampir mencapai batas'
-                            : 'Masih dalam anggaran',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: spentAtomic >= c.budgetAtomic! * 0.9
-                          ? AppColors.deepClay
-                          : AppColors.forest,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+                ),
               ],
-            ],
+            ),
           ),
-        ),
+          if (category.type == 'expense') ...[
+            const SizedBox(width: 12),
+            Text(
+              spent.format(),
+              style: const TextStyle(
+                color: FinanceColors.slate,
+                fontWeight: FontWeight.w600,
+                fontFeatures: tabularNumbers,
+              ),
+            ),
+          ],
+          if (onTap != null) ...[
+            const SizedBox(width: 10),
+            const Icon(Icons.edit_outlined, size: 18, color: AppColors.forest),
+          ],
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class CategoryPieSection extends StatelessWidget {

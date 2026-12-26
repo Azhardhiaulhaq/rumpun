@@ -44,7 +44,6 @@ from app.models import (
     TransactionStatus,
     utcnow,
 )
-from app.push import queue_budget_alerts
 from app.schemas import (
     AccountCreateRequest,
     AccountDeleteResponse,
@@ -953,7 +952,6 @@ def update_transaction(
     if payload.occurred_at is not None:
         tx.occurred_at = payload.occurred_at
 
-    new_category: Category | None = None
     if payload.clear_category:
         tx.category_id = None
     elif payload.category_id is not None:
@@ -970,7 +968,6 @@ def update_transaction(
         if cat is None:
             raise ApiError(422, "invalid_category", "Choose a matching category in this household")
         tx.category_id = cat.id
-        new_category = cat
 
     if payload.account_id is not None:
         if len(real_postings) != 1 or len(equity_postings) != 1:
@@ -1025,13 +1022,6 @@ def update_transaction(
             metadata_json={"description": tx.description, "category_id": str(tx.category_id)},
         )
     )
-    if tx.transaction_type == "expense":
-        cat_for_alert = new_category or (
-            db.get(Category, tx.category_id) if tx.category_id else None
-        )
-        if cat_for_alert is not None:
-            db.flush()
-            queue_budget_alerts(db, auth.household, cat_for_alert, tx.occurred_at)
     db.commit()
     refreshed_postings = list(db.scalars(select(Posting).where(Posting.transaction_id == tx.id)))
     return _as_response(db, tx, refreshed_postings)
@@ -1162,9 +1152,6 @@ def create_transaction(
             },
         )
     )
-    if payload.transaction_type == "expense" and category is not None:
-        db.flush()
-        queue_budget_alerts(db, auth.household, category, transaction.occurred_at)
     try:
         db.commit()
     except IntegrityError as exc:

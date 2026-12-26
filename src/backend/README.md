@@ -110,6 +110,7 @@ All application endpoints use `/api/v1`.
 - `GET|POST /pantry`, `PATCH|DELETE /pantry/{id}`, `POST /pantry/consume`
 - `POST /pantry/ideas`, `GET /pantry/ideas/latest`
 - `DELETE /notifications/devices`
+- `GET|PUT /budget`, `GET /budget/weeks/{day}`
 
 Authenticated routes accept `Authorization: Bearer <access-token>`. `X-Household-ID` selects an active household, and membership is verified in the same query. If omitted, the earliest membership is selected. Confirmation requires `Idempotency-Key`.
 
@@ -130,6 +131,42 @@ The same key with a different body is a `409`: replaying the first result would 
 
 Owners, admins, and members can record money.
 Viewers and children can read the ledger but never write to it.
+
+## Household budget
+
+A household has one plan: a monthly cap in its base currency, split into pots.
+A pot covers one or more spending categories, and a category belongs to at most one pot.
+Exactly one pot is the catch-all.
+It takes every category no other pot claims, plus spending without a category, so the pots always add up to everything the household spent.
+Pots may add up to less than the cap but never more.
+
+Spending means posted expenses minus refunds, in the household's own calendar, from household-visible accounts in the base currency.
+Reversed entries do not count.
+Restricted accounts are left out for everyone, so two members never see different totals for the same budget.
+Spending in other currencies is reported beside the weekly review rather than converted, because no exchange rate is recorded.
+
+Each pot has a kind that decides how the weekly review judges it:
+
+- `daily`: spent bit by bit and held to a weekly share.
+- `monthly`: a bill that lands once, held only to its monthly limit.
+- `goal`: money the household wants to give or set aside, where reaching the amount is good and spending less is never praised.
+
+`PUT /budget` replaces the whole plan and carries the `version` the editor started from.
+A stale version answers `409 budget_changed`, so two people editing at once cannot silently overwrite each other.
+Pots keep their id when it is sent back.
+
+`GET /budget/weeks/{day}` reviews the Monday to Sunday week containing `day`: what went well, what went wrong, and what to watch.
+A weekly share spreads each month's limit evenly over its days, so a week across two months is split between them.
+Every finding is computed from the ledger; no language model is involved.
+Past weeks are measured against the current plan, because earlier versions of the plan are not kept.
+
+The push worker compares the ledger with the plan on every cycle, and announces 90% and 100% of each pot and of the monthly cap once per month.
+It checks the ledger itself rather than being called by the endpoints that record money, so edits, recategorised transactions, and lowered limits are all noticed.
+Everything that crossed a limit since the last cycle is folded into one push per person.
+Raising a limit and reaching the new one is announced again.
+On Monday from 08:00 household time it also invites everyone to last week's review.
+
+The older `budget_atomic` on a category is still accepted for app versions up to 0.5.1, but nothing reads it and it no longer triggers a push.
 
 ## Pantry and cooking ideas
 
@@ -158,7 +195,7 @@ The automatic Gmail sync discovers new message IDs every 30 minutes, and Jev cla
 The worker also processes user-requested lookback syncs about every 30 seconds, skipping email IDs that it has already seen.
 Likely transactions become candidates that a person must confirm before they reach the ledger.
 See `docs/gmail-connect-setup.md` for OAuth, encryption, scheduling, and Google verification requirements.
-The push worker sends new review and monthly budget threshold alerts through FCM.
+The push worker sends new review, bill, and budget alerts through FCM.
 See `docs/firebase-android-deployment.md` for its credentials, role, and Android setup.
 
 The older forwarding endpoint remains available for existing setups.

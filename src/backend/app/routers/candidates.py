@@ -32,7 +32,6 @@ from app.models import (
     TransactionStatus,
     utcnow,
 )
-from app.push import queue_budget_alerts
 from app.schemas import (
     CandidateActionRequest,
     CandidateBulkActionRequest,
@@ -772,9 +771,6 @@ def _confirm_one(
             metadata_json={"candidate_id": str(item.id)},
         )
     )
-    if transaction_type == "expense" and category is not None:
-        db.flush()
-        queue_budget_alerts(db, auth.household, category, transaction.occurred_at)
     return ConfirmedCandidateResponse(
         candidate_id=item.id,
         candidate_state=item.state,

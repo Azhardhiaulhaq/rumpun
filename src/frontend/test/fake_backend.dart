@@ -207,6 +207,19 @@ class FakeBackend {
   final List<Map<String, dynamic>> debtsList = [];
   Map<String, dynamic>? lastDebtPaymentBody;
   final List<Map<String, dynamic>> customCategories = [];
+
+  /// What `GET /budget` and `GET /budget/weeks/{day}` answer.
+  Map<String, dynamic> budget = {
+    'month': '2026-12',
+    'currency': 'IDR',
+    'minor_unit': 0,
+    'near_percent': 90,
+    'plan': null,
+  };
+  Map<String, dynamic>? budgetWeek;
+  Map<String, dynamic>? savedBudget;
+  String? failBudgetWithCode;
+  final List<String> requestedWeeks = [];
   String? lastTransactionsQueryAccountId;
   String? lastTransactionsQueryType;
   String? lastTransactionsQuerySearch;
@@ -647,6 +660,18 @@ class FakeBackend {
       return _json(created, 201);
     }
 
+    if (path.endsWith('/budget') || path.contains('/budget/weeks/')) {
+      if (failBudgetWithCode case final code?) {
+        return _error(code == 'budget_changed' ? 409 : 500, code, code);
+      }
+      if (method == 'PUT') {
+        savedBudget = jsonDecode(request.body) as Map<String, dynamic>;
+        return _json(budget, 200);
+      }
+      if (path.endsWith('/budget')) return _json(budget, 200);
+      requestedWeeks.add(path.split('/').last);
+      return _json(budgetWeek!, 200);
+    }
     if (path.endsWith('/categories') &&
         !path.endsWith('/dashboard/categories') &&
         method == 'GET') {
@@ -1545,6 +1570,7 @@ Map<String, dynamic> candidateJson({
   String? destinationAccountId,
   String? categoryId,
   List<String> suggestedFields = const [],
+  DateTime? occurredAt,
 }) => {
   'id': id,
   'state': state,
@@ -1560,7 +1586,7 @@ Map<String, dynamic> candidateJson({
     'amount_atomic': amount,
     'currency': 'IDR',
     'description': description,
-    'occurred_at': DateTime.now().toUtc().toIso8601String(),
+    'occurred_at': (occurredAt ?? DateTime.now()).toUtc().toIso8601String(),
     'transaction_type': direction,
     'category_id': categoryId,
     'destination_account_id': destinationAccountId,
