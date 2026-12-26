@@ -16,6 +16,18 @@ from app.models import MembershipRole, User, utcnow
 from app.pantry_models import PantryItem
 from app.routers.pantry import MAX_PANTRY_ITEMS, pantry_count, today_utc
 from app.security import AuthContext, get_auth_context
+from app.stock import (
+    Purchase,
+    classify,
+    find_match,
+    household_items,
+    is_measure,
+    lock_household,
+    parse_quantity,
+    restock,
+    undo_purchase,
+)
+from app.stock_models import StockItem
 
 router = APIRouter(prefix="/lists", tags=["lists"])
 Auth = Annotated[AuthContext, Depends(get_auth_context)]
@@ -145,6 +157,8 @@ def _item_json(item: ListItem, names: dict[uuid.UUID, str]) -> dict[str, Any]:
         "checked_by": names.get(item.checked_by) if item.checked_by else None,
         "checked_at": _utc(item.checked_at),
         "added_by": names.get(item.added_by) if item.added_by else None,
+        "stock_item_id": str(item.stock_item_id) if item.stock_item_id else None,
+        "stored_in": item.stored_in,
         "created_at": _utc(item.created_at),
     }
 
@@ -217,6 +231,77 @@ def _item(db: Session, item_list: HouseholdList, item_id: uuid.UUID) -> ListItem
     if item is None:
         raise ApiError(404, "list_item_not_found", "Item not found")
     return item
+
+
+def _purchase_key(item: ListItem) -> str:
+    return f"list-item-{item.id}"
+
+
+def _linked_pantry_item(db: Session, auth: AuthContext, item: ListItem) -> PantryItem | None:
+    return db.scalar(
+        select(PantryItem).where(
+            PantryItem.household_id == auth.household.id,
+            PantryItem.client_id == _purchase_key(item),
+        )
+    )
+
+
+def _is_household_good(stock: list[StockItem], item: ListItem) -> bool:
+    if item.stock_item_id is not None and any(row.id == item.stock_item_id for row in stock):
+        return True
+    # A name the household already keeps in Stok outranks the word list.
+    return find_match(stock, item.text) is not None or classify(item.text) is not None
+
+
+def _store_purchase(db: Session, auth: AuthContext, item: ListItem) -> str:
+    """Put a checked item where it belongs at home and say where that was."""
+    if _linked_pantry_item(db, auth, item) is not None:
+        return "pantry"
+    lock_household(db, auth.household.id)
+    if _is_household_good(household_items(db, auth.household.id), item):
+        milli, unit = parse_quantity(item.quantity)
+        try:
+            restock(
+                db,
+                auth.household.id,
+                Purchase(
+                    name=item.text,
+                    milli=milli,
+                    unit=unit,
+                    client_id=_purchase_key(item),
+                    user_id=auth.user.id,
+                    # "750 ml" is counted as one package, so its size survives as the note.
+                    note=item.note or (item.quantity if is_measure(unit) else None),
+                    item_id=item.stock_item_id,
+                ),
+            )
+        except ApiError:
+            db.rollback()
+            raise
+        return "stock"
+    if pantry_count(db, auth.household.id) >= MAX_PANTRY_ITEMS:
+        db.rollback()
+        raise ApiError(422, "pantry_limit", "Remove used items before adding more")
+    db.add(
+        PantryItem(
+            household_id=auth.household.id,
+            client_id=_purchase_key(item),
+            name=item.text[:120],
+            quantity=item.quantity,
+            storage="fridge",
+            stored_on=today_utc(),
+            note=item.note,
+            added_by=auth.user.id,
+        )
+    )
+    return "pantry"
+
+
+def _undo_purchase(db: Session, auth: AuthContext, item: ListItem) -> None:
+    pantry = _linked_pantry_item(db, auth, item)
+    if pantry is not None:
+        db.delete(pantry)
+    undo_purchase(db, auth.household.id, _purchase_key(item))
 
 
 @router.get("/preferences")
@@ -382,36 +467,19 @@ def edit_item(
     item = _item(db, item_list, item_id)
     fields = payload.model_fields_set
     if "text" in fields and payload.text is not None:
+        if payload.text != item.text:
+            item.stock_item_id = None
         item.text = payload.text
     if "quantity" in fields:
         item.quantity = payload.quantity
     if "note" in fields:
         item.note = payload.note
     if payload.checked is not None and payload.checked != item.checked:
-        pantry = db.scalar(
-            select(PantryItem).where(
-                PantryItem.household_id == auth.household.id,
-                PantryItem.client_id == f"list-item-{item.id}",
-            )
-        )
-        if payload.checked and pantry is None:
-            if pantry_count(db, auth.household.id) >= MAX_PANTRY_ITEMS:
-                db.rollback()
-                raise ApiError(422, "pantry_limit", "Remove used items before adding more")
-            db.add(
-                PantryItem(
-                    household_id=auth.household.id,
-                    client_id=f"list-item-{item.id}",
-                    name=item.text[:120],
-                    quantity=item.quantity,
-                    storage="fridge",
-                    stored_on=today_utc(),
-                    note=item.note,
-                    added_by=auth.user.id,
-                )
-            )
-        elif not payload.checked and pantry is not None:
-            db.delete(pantry)
+        if payload.checked:
+            item.stored_in = _store_purchase(db, auth, item)
+        else:
+            _undo_purchase(db, auth, item)
+            item.stored_in = None
         item.checked = payload.checked
         item.checked_by = auth.user.id if payload.checked else None
         item.checked_at = utcnow() if payload.checked else None

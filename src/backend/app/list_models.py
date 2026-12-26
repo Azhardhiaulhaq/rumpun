@@ -16,6 +16,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 from app.models import utcnow
+from app.stock_models import StockItem  # noqa: F401  (registers the table list items refer to)
 
 LIST_KINDS = ("checklist", "note")
 
@@ -64,6 +65,13 @@ class ListItem(Base):
     added_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # The stock item this row was added to replenish, if it came from Stok.
+    stock_item_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("stock_items.id", ondelete="SET NULL", name="fk_list_items_stock_item_id"),
+        nullable=True,
+    )
+    # Where checking this row put the purchase: "pantry" or "stock".
+    stored_in: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

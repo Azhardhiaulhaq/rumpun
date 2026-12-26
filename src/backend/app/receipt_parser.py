@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 import requests
 import structlog
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app.config import Settings
 from app.errors import ApiError
@@ -100,7 +100,7 @@ def _post(url: str, headers: dict[str, str], body: dict[str, Any], timeout: floa
     return response.json()
 
 
-def _extract_json(text: str) -> dict[str, Any]:
+def extract_json(text: str) -> dict[str, Any]:
     cleaned = text.strip()
     if cleaned.startswith("```"):
         cleaned = cleaned.split("\n", 1)[-1]
@@ -116,6 +116,60 @@ def _extract_json(text: str) -> dict[str, Any]:
     return result
 
 
+def require_vision(settings: Settings) -> None:
+    if not settings.recipe_api_url or not settings.recipe_api_key:
+        raise ApiError(
+            503,
+            "receipt_parser_unavailable",
+            "Pemindai struk belum dikonfigurasi di server.",
+        )
+
+
+def ask_vision(
+    settings: Settings,
+    *,
+    system: str,
+    text: str,
+    images: Sequence[tuple[str, str]],
+    timeout: float,
+    **options: Any,
+) -> str:
+    """Send images as (mime type, base64) and return the model's answer as text."""
+    require_vision(settings)
+    raw = _post(
+        f"{str(settings.recipe_api_url).rstrip('/')}/chat/completions",
+        {
+            "Authorization": f"Bearer {settings.recipe_api_key}",
+            "Content-Type": "application/json",
+        },
+        {
+            "model": settings.recipe_model,
+            **options,
+            "messages": [
+                {"role": "system", "content": system},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": text},
+                        *(
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": f"data:{mime};base64,{data.strip()}"},
+                            }
+                            for mime, data in images
+                        ),
+                    ],
+                },
+            ],
+        },
+        timeout=timeout,
+    )
+    content = raw["choices"][0]["message"]["content"]
+    if isinstance(content, list):
+        content = "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+    return str(content)
+
+
 def parse_receipt_image(
     *,
     image_base64: str,
@@ -125,12 +179,7 @@ def parse_receipt_image(
     accounts: Sequence[FinancialAccount],
     settings: Settings,
 ) -> ParsedReceiptPayload:
-    if not settings.recipe_api_url or not settings.recipe_api_key:
-        raise ApiError(
-            503,
-            "receipt_parser_unavailable",
-            "Pemindai struk belum dikonfigurasi di server.",
-        )
+    require_vision(settings)
 
     cat_lines = [{"id": str(c.id), "name": c.name, "type": c.category_type} for c in categories]
     acct_lines = [
@@ -144,42 +193,22 @@ def parse_receipt_image(
         **({"hint": hint.strip()} if hint and hint.strip() else {}),
     }
 
-    data_url = f"data:{mime_type};base64,{image_base64.strip()}"
-    url = f"{settings.recipe_api_url.rstrip('/')}/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {settings.recipe_api_key}",
-        "Content-Type": "application/json",
-    }
-    body = {
-        "model": settings.recipe_model,
-        "temperature": 0.1,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": (
-                            "Baca gambar struk/bukti transaksi berikut. "
-                            f"Daftar akun dan kategori rumah tangga: {json.dumps(user_context)}"
-                        ),
-                    },
-                    {"type": "image_url", "image_url": {"url": data_url}},
-                ],
-            },
-        ],
-    }
-
     try:
-        raw = _post(url, headers, body, timeout=min(settings.recipe_timeout_seconds, 45.0))
-        content = raw["choices"][0]["message"]["content"]
-        if isinstance(content, list):
-            content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
-        parsed = ParsedReceiptPayload.model_validate(_extract_json(str(content)))
+        content = ask_vision(
+            settings,
+            system=SYSTEM_PROMPT,
+            text=(
+                "Baca gambar struk/bukti transaksi berikut. "
+                f"Daftar akun dan kategori rumah tangga: {json.dumps(user_context)}"
+            ),
+            images=[(mime_type, image_base64)],
+            timeout=min(settings.recipe_timeout_seconds, 45.0),
+            temperature=0.1,
+        )
+        parsed = ParsedReceiptPayload.model_validate(extract_json(content))
     except ApiError:
         raise
-    except (requests.RequestException, KeyError, IndexError, ValueError, ValidationError) as exc:
+    except (requests.RequestException, LookupError, TypeError, ValueError) as exc:
         logger.warning("receipt_parse_failed", exception_type=type(exc).__name__)
         raise ApiError(
             502,

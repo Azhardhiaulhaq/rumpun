@@ -10,6 +10,7 @@ from app import (  # noqa: F401
     location_models,
     models,
     pantry_models,
+    stock_models,
 )
 from app.config import get_settings
 from app.database import Base
